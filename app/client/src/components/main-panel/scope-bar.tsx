@@ -4,6 +4,7 @@ import { LogsModal } from './logs-modal'
 import { AgentCombobox } from './agent-combobox'
 import { ExportMenu } from './export-menu'
 import { AlertsMenu } from './alerts-menu'
+import { UsageChip } from './usage-chip'
 import { ArrowDownToLine, SquarePen, BarChart3, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 
 export function ScopeBar() {
@@ -28,6 +29,8 @@ export function ScopeBar() {
       <AgentCombobox />
 
       <div className="flex items-center gap-1 shrink-0">
+        {/* Token / cost totals (hidden when unavailable) */}
+        <UsageChip sessionId={selectedSessionId} />
         {/* Alerts (hidden when the session is clean) */}
         <AlertsMenu sessionId={selectedSessionId} />
         {/* Follow */}

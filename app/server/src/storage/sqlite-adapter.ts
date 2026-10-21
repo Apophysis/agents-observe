@@ -215,6 +215,10 @@ export class SqliteAdapter implements EventStore {
         'ALTER TABLE sessions ADD COLUMN pending_notification_count INTEGER NOT NULL DEFAULT 0',
       )
     }
+    // Cached token / cost totals (JSON) — see services/session-usage.ts.
+    if (!sessionColsAfter.some((c) => c.name === 'usage')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN usage TEXT')
+    }
     if (!sessionColsAfter.some((c) => c.name === 'last_notification_ts')) {
       this.db.exec('ALTER TABLE sessions ADD COLUMN last_notification_ts INTEGER')
       // Bootstrap: pre-Phase-3 rows had only pending_notification_ts; mirror it
@@ -824,6 +828,14 @@ export class SqliteAdapter implements EventStore {
         `UPDATE sessions SET metadata = json_patch(COALESCE(metadata, '{}'), ?), updated_at = ? WHERE id = ?`,
       )
       .run(JSON.stringify(patch), Date.now(), sessionId)
+  }
+
+  async setSessionUsage(sessionId: string, usage: object): Promise<void> {
+    // Deliberately leaves updated_at alone: a background usage refresh is
+    // not a user-visible edit of the session.
+    this.db
+      .prepare('UPDATE sessions SET usage = ? WHERE id = ?')
+      .run(JSON.stringify(usage), sessionId)
   }
 
   async updateSessionSlug(sessionId: string, slug: string): Promise<void> {

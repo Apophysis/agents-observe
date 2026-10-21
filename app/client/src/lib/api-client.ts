@@ -7,6 +7,7 @@ import type {
   ParsedEvent,
   NotificationPayload,
   Filter,
+  SessionUsage,
 } from '@/types'
 
 /**
@@ -152,6 +153,8 @@ export const api = {
   getSessions: (projectId: number) => fetchJson<Session[]>(`/projects/${projectId}/sessions`),
   getSession: (sessionId: string) =>
     fetchJson<Session>(`/sessions/${encodeURIComponent(sessionId)}`),
+  getSessionUsage: (sessionId: string) =>
+    fetchJson<SessionUsage>(`/sessions/${encodeURIComponent(sessionId)}/usage`),
   getAgent: (agentId: string) => fetchJson<ServerAgent>(`/agents/${encodeURIComponent(agentId)}`),
   getAgents: (sessionId: string) =>
     fetchJson<ServerAgent[]>(`/sessions/${encodeURIComponent(sessionId)}/agents`),

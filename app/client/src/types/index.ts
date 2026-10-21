@@ -12,6 +12,21 @@ export interface Label {
   createdAt: number
 }
 
+/** Token / cost totals cached by the server from the session transcript. */
+export interface UsageTotals {
+  /** Bundled input: fresh + cache read + cache write. */
+  inputTokens: number
+  outputTokens: number
+  /** null when a model's pricing is unknown. */
+  costCents: number | null
+}
+
+export interface SessionUsage extends UsageTotals {
+  computedAt: number
+  /** Per agent id; the main agent's id is the session id. */
+  agents: Record<string, UsageTotals>
+}
+
 export interface Session {
   id: string
   // Sessions whose project hasn't been resolved yet have `projectId:
@@ -42,6 +57,8 @@ export interface Session {
   // populate this; only the active session's count is recomputed
   // live in the client from streaming events.
   eventCount?: number
+  /** Cached token / cost totals; null until first computed (or unsupported). */
+  usage?: SessionUsage | null
 }
 
 /** Agent metadata from the server — no derived state.
@@ -116,6 +133,7 @@ export interface RecentSession {
   // sum them per-project without an extra round trip.
   eventCount?: number
   agentCount?: number
+  usage?: SessionUsage | null
 }
 
 export interface NotificationPayload {

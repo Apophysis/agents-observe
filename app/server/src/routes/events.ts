@@ -31,6 +31,7 @@ import {
 } from '../services/background-tick'
 import { config } from '../config'
 import { apiError } from '../errors'
+import { refreshSessionUsageInBackground } from '../services/session-usage'
 
 type Env = {
   Variables: {
@@ -252,6 +253,11 @@ router.post('/events', async (c) => {
         type: 'session_update',
         data: { id: envelope.sessionId, status: 'stopped' },
       })
+      // Final token / cost totals for the sidebar. Async; never blocks ingest.
+      const stoppedId = envelope.sessionId
+      refreshSessionUsageInBackground(store, stoppedId, (usage) =>
+        broadcastToAll({ type: 'session_update', data: { id: stoppedId, usage } }),
+      )
     }
     if (pendingTransition === 'set') {
       broadcastToAll({

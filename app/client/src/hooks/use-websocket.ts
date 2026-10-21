@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { getServerHealth } from '@/lib/server-health'
-import type { WSMessage, WSClientMessage, ParsedEvent, Session, RecentSession } from '@/types'
+import type {
+  WSMessage,
+  WSClientMessage,
+  ParsedEvent,
+  Session,
+  RecentSession,
+  SessionUsage,
+} from '@/types'
 import { pushNotification, clearNotification } from '@/components/sidebar/notification-indicator'
 import { useUIStore } from '@/stores/ui-store'
 import { useFilterStore } from '@/stores/filter-store'
@@ -154,9 +161,13 @@ export function useWebSocket(sessionId: string | null) {
         queryClient.invalidateQueries({ queryKey: ['recent-sessions'] })
         queryClient.invalidateQueries({ queryKey: ['unassigned-sessions'] })
         // Only invalidate the specific session that changed, not all ['session', *] queries
-        const sessionData = msg.data as { id?: string }
+        const sessionData = msg.data as { id?: string; usage?: SessionUsage }
         if (sessionData.id) {
           queryClient.invalidateQueries({ queryKey: ['session', sessionData.id] })
+          // Background usage refresh after a session stops carries the totals.
+          if (sessionData.usage) {
+            queryClient.setQueryData(['usage', sessionData.id], sessionData.usage)
+          }
         }
         if (logLevel === 'trace') {
           console.debug(

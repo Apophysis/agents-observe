@@ -107,6 +107,8 @@ export interface EventStore {
   updateSessionStatus(id: string, status: string): Promise<void>
   patchSessionMetadata(sessionId: string, patch: Record<string, unknown>): Promise<void>
   updateSessionSlug(sessionId: string, slug: string): Promise<void>
+  /** Cache token / cost totals on the session row (JSON in `sessions.usage`). */
+  setSessionUsage(sessionId: string, usage: object): Promise<void>
   updateSessionProject(sessionId: string, projectId: number): Promise<void>
   updateAgentName(agentId: string, name: string): Promise<void>
   /** Set `pending_notification_ts = timestamp` and bump count + last. */

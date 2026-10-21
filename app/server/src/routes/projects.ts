@@ -60,6 +60,14 @@ router.post('/projects', async (c) => {
   return c.json({ id, slug, name, createdAt: Date.now(), sessionCount: 0 }, 201)
 })
 
+function safeJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
 function slugify(s: string): string {
   return s
     .toLowerCase()
@@ -91,6 +99,7 @@ router.get('/projects/:id/sessions', async (c) => {
       typeof r.agent_classes === 'string' && r.agent_classes
         ? r.agent_classes.split(',').filter(Boolean)
         : [],
+    usage: typeof r.usage === 'string' && r.usage ? safeJson(r.usage) : null,
   }))
   return c.json(sessions)
 })
