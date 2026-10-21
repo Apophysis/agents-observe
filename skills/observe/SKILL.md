@@ -1,7 +1,7 @@
 ---
 name: observe
 description: Agents Observe dashboard and server management
-argument-hint: [view|stats|status|start|stop|restart|config|logs-server|logs-cli|logs-mcp|debug]
+argument-hint: [view|stats|improve|status|start|stop|restart|config|logs-server|logs-cli|logs-mcp|debug]
 user_invocable: true
 ---
 
@@ -14,6 +14,7 @@ Agents Observe dashboard and server management.
 - `/observe view` — Open the current session in the dashboard
 - `/observe stats` — Open the current session's stats modal in the dashboard
 - `/observe` — Open the dashboard URL
+- `/observe improve [project|all] [days]` — Find recurring agent problems and fix them (CLAUDE.md rules, permission allow rules)
 - `/observe status` — Show server health and config details
 - `/observe start` — Start the server
 - `/observe stop` — Stop the server
@@ -55,6 +56,33 @@ Opens the current session's stats modal in the dashboard, using a deep-link URL.
 3. Construct the deep link: `<dashboard>/#/_/${CLAUDE_SESSION_ID}:session.stats`
 4. Open it in the user's default browser using the platform-appropriate command — `open <url>` on macOS, `xdg-open <url>` on Linux, `start <url>` on Windows. Pick based on the `Platform:` line in your environment context.
 5. Also print the URL in your response so the user can re-open it if needed.
+
+### /observe improve
+
+Closes the improvement loop: turn what the dashboard observed (recurring tool failures, retry loops, permission prompts, denials, slow tools) into concrete fixes, then measure whether they helped.
+
+1. Pick the scope from the arguments and run the matching command:
+   - no argument → this session:
+     ```bash
+     scripts/cli.sh improve --session ${CLAUDE_SESSION_ID}
+     ```
+   - `project` (optionally followed by a number of days, default 14) → every session in this session's project:
+     ```bash
+     scripts/cli.sh improve --project-of ${CLAUDE_SESSION_ID} --days 14
+     ```
+   - `all` (optionally followed by days) → every project:
+     ```bash
+     scripts/cli.sh improve --days 14
+     ```
+   If the command exits 1, show its output (usually the server isn't running → suggest `/observe start`) and stop.
+2. The output is a Markdown brief with metrics (compared with the previous period for `project` / `all`), findings with evidence, and a "What to do" section. Follow that section:
+   - Investigate the evidence where it helps (read the failing script, check the command) before proposing a fix.
+   - Propose ONE concrete change per finding worth acting on, citing the finding: a CLAUDE.md rule or command note, a `permissions.allow` entry in `.claude/settings.json`, or an environment / script fix. Say which findings you are skipping and why.
+   - Present the list and **ask before editing any file**. Never propose allow rules for destructive commands (`rm`, `git push --force`, `git reset --hard`, …).
+3. Apply only what the user approves. When editing `.claude/settings.json`, merge into the existing `permissions.allow` array — never remove or reorder existing entries. Keep CLAUDE.md additions short and imperative, under a heading such as `## Lessons from past sessions`.
+4. Finish by telling the user to re-run `/observe improve project` after a few more sessions: the metrics section shows whether failure rate, loops, and permission prompts went down.
+
+If the brief says there are no findings, say so and stop — don't invent changes.
 
 ### /observe (no args)
 

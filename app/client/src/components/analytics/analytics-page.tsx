@@ -5,6 +5,7 @@ import { api, type AnalyticsData } from '@/lib/api-client'
 import { useProjects } from '@/hooks/use-projects'
 import { useUIStore } from '@/stores/ui-store'
 import { agentClassDisplayName } from '@/components/shared/agent-class-icon'
+import { ImproveButton } from '@/components/improve/improve-dialog'
 import { cn } from '@/lib/utils'
 import {
   failureRate,
@@ -69,6 +70,7 @@ export function AnalyticsPage({ projectId }: { projectId: number | null }) {
           </p>
         </div>
         <div className="flex-1" />
+        <ImproveButton scope={{ days, projectId }} variant="label" />
         <div role="group" aria-label="Time range" className="flex rounded-md border border-border">
           {RANGES.map((r) => (
             <button

@@ -129,8 +129,53 @@ export interface AnalyticsData {
   }[]
 }
 
+export interface RetroMetrics {
+  sessions: number
+  toolCalls: number
+  toolFailures: number
+  failureRate: number | null
+  loops: number
+  permissionPrompts: number
+  permissionDenials: number
+  slowTools: number
+  costCents: number | null
+}
+
+export interface RetroFinding {
+  id: string
+  kind: 'tool-failure' | 'loop' | 'permission-prompt' | 'permission-denied' | 'slow-tool'
+  severity: 'high' | 'medium' | 'low'
+  title: string
+  tool: string
+  count: number
+  sessions: number
+  suggestion: string
+  examples: { sessionId: string; eventId: number; input: string; error?: string }[]
+}
+
+export interface RetroData {
+  scope: { sessionId?: string; since?: number; until: number; projectId?: number | null }
+  metrics: RetroMetrics
+  previous: RetroMetrics | null
+  findings: RetroFinding[]
+  prompt: string
+}
+
+/** Retro scope: one session, or a window of days (optionally one project). */
+export type RetroScope = { sessionId: string } | { days: number; projectId?: number | null }
+
 export const api = {
   getProjects: () => fetchJson<Project[]>('/projects'),
+  /** Improvement retro: recurring problems + a prompt to fix them. */
+  getRetro: (scope: RetroScope) => {
+    const params = new URLSearchParams()
+    if ('sessionId' in scope) params.set('session', scope.sessionId)
+    else {
+      params.set('days', String(scope.days))
+      if (scope.projectId != null) params.set('project', String(scope.projectId))
+    }
+    return fetchJson<RetroData>(`/retro?${params}`)
+  },
   /** Cross-session aggregates. `projectId` scopes to one project. */
   getAnalytics: (days: number, projectId?: number | null) => {
     const params = new URLSearchParams({ days: String(days) })

@@ -43,4 +43,51 @@ router.get('/analytics', async (c) => {
   return c.json(result)
 })
 
+// GET /retro?session=<id>                      — one session
+// GET /retro?days=14[&project=<id|slug|unassigned>] — a window, with trend
+// GET /retro?days=14&sameProjectAs=<sessionId>  — the window, scoped to that
+//                                                  session's project
+// `format=md` returns just the Markdown prompt (used by `/observe improve`).
+router.get('/retro', async (c) => {
+  const store = c.get('store')
+  const format = c.req.query('format')
+  const sessionId = c.req.query('session')
+
+  let result
+  if (sessionId) {
+    const session = await store.getSessionById(sessionId)
+    if (!session) return apiError(c, 404, 'Session not found')
+    result = await store.getRetro({ sessionId })
+  } else {
+    const daysRaw = c.req.query('days')
+    const days = daysRaw === undefined ? 14 : Number(daysRaw)
+    if (!Number.isFinite(days) || days <= 0 || days > MAX_DAYS) {
+      return apiError(c, 400, `days must be between 1 and ${MAX_DAYS}`)
+    }
+
+    let projectId: number | null | undefined
+    const sameAs = c.req.query('sameProjectAs')
+    const project = c.req.query('project')
+    if (sameAs) {
+      const session = await store.getSessionById(sameAs)
+      if (!session) return apiError(c, 404, 'Session not found')
+      projectId = session.project_id ?? null
+    } else if (project === 'unassigned') {
+      projectId = null
+    } else if (project) {
+      if (/^\d+$/.test(project)) {
+        projectId = Number(project)
+      } else {
+        const row = await store.getProjectBySlug(project)
+        if (!row) return apiError(c, 404, `Project not found: ${project}`)
+        projectId = row.id
+      }
+    }
+    result = await store.getRetro({ since: Date.now() - days * DAY_MS, projectId })
+  }
+
+  if (format === 'md') return c.text(result.prompt)
+  return c.json(result)
+})
+
 export default router

@@ -2,6 +2,7 @@
 
 import type { Filter } from '../types'
 import type { AnalyticsQuery, AnalyticsResult } from './analytics'
+import type { RetroQuery, RetroResult } from './retro'
 
 export class DuplicateEventSignatureError extends Error {
   constructor(public readonly signatureHash: string) {
@@ -151,6 +152,8 @@ export interface EventStore {
   healthCheck(): Promise<{ ok: boolean; error?: string }>
   /** Cross-session aggregates for the Analytics view. */
   getAnalytics(query: AnalyticsQuery): Promise<AnalyticsResult>
+  /** Recurring-problem findings + an improvement prompt (Improve / `/observe improve`). */
+  getRetro(query: RetroQuery): Promise<RetroResult>
   /**
    * Scan all tables for rows with broken foreign keys and repair them.
    * - Sessions with invalid project_id → project_id set to NULL

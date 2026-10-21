@@ -22,6 +22,7 @@ import type { Filter, FilterRow, FilterPattern } from '../types'
 import { randomUUID } from 'node:crypto'
 import { SEED_FILTERS } from './seed-filters'
 import { queryAnalytics, type AnalyticsQuery, type AnalyticsResult } from './analytics'
+import { queryRetro, type RetroQuery, type RetroResult } from './retro'
 
 export class SqliteAdapter implements EventStore {
   private db: Database.Database
@@ -1533,6 +1534,10 @@ export class SqliteAdapter implements EventStore {
 
   async getAnalytics(query: AnalyticsQuery): Promise<AnalyticsResult> {
     return queryAnalytics(this.db, query)
+  }
+
+  async getRetro(query: RetroQuery): Promise<RetroResult> {
+    return queryRetro(this.db, query)
   }
 
   async healthCheck(): Promise<{ ok: boolean; error?: string }> {

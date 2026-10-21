@@ -6,6 +6,7 @@ import { ExportMenu } from './export-menu'
 import { AlertsMenu } from './alerts-menu'
 import { UsageChip } from './usage-chip'
 import { ReplayButton } from './replay-bar'
+import { ImproveButton } from '@/components/improve/improve-dialog'
 import { ArrowDownToLine, SquarePen, BarChart3, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 
 export function ScopeBar() {
@@ -66,6 +67,8 @@ export function ScopeBar() {
         </Button>
         {/* Replay */}
         <ReplayButton sessionId={selectedSessionId} />
+        {/* Improve */}
+        <ImproveButton scope={{ sessionId: selectedSessionId }} />
         {/* Logs */}
         <LogsModal />
         {/* Stats */}

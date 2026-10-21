@@ -14,6 +14,7 @@ import { startServer, stopServer } from './lib/docker.mjs'
 import { removeDatabase } from './lib/fs.mjs'
 import { hookCommand, hookSyncCommand, hookAutostartCommand } from './lib/hooks.mjs'
 import { configCommand } from './lib/config-file.mjs'
+import { improveCommand } from './lib/improve.mjs'
 
 const cliArgs = parseArgs(process.argv.slice(2))
 const config = getConfig(cliArgs)
@@ -34,6 +35,10 @@ switch (cliArgs.commands[0] || 'help') {
     console.log('  logs-cli [-n N]: Tail the local cli.log file (default 20 lines)')
     console.log('  logs-mcp [-n N]: Tail the local mcp.log file (default 20 lines)')
     console.log('  config [list|get|set|unset|path]: View or change persistent settings')
+    console.log('  improve [--session ID | --project-of ID | --project SLUG] [--days N]:')
+    console.log(
+      '                   Print an improvement retro (recurring failures, loops, prompts)',
+    )
     process.exit(0)
   case 'hook':
     hookCommand(config, log)
@@ -70,6 +75,9 @@ switch (cliArgs.commands[0] || 'help') {
     break
   case 'config':
     process.exit(configCommand(cliArgs.commands.slice(1), config))
+  case 'improve':
+    improveCommand(cliArgs.commands.slice(1), config, { log }).then((code) => process.exit(code))
+    break
   default:
     console.error(`Unknown command: ${cliArgs.commands[0]}`)
     console.error('Run `node observe_cli.mjs help` to see available commands.')
@@ -231,10 +239,11 @@ function confirm(prompt) {
 }
 
 function parseArgs(args) {
-  // `logs-server` passes remaining args through to `docker logs`, and
-  // `config set` values may start with '-', so once either is the active
-  // command, everything after is captured verbatim.
-  const passthroughCommands = new Set(['logs-server', 'config'])
+  // `logs-server` passes remaining args through to `docker logs`,
+  // `config set` values may start with '-', and `improve` parses its own
+  // flags, so once one of these is the active command, everything after
+  // is captured verbatim.
+  const passthroughCommands = new Set(['logs-server', 'config', 'improve'])
   const parsed = {
     commands: [],
     baseUrl: null,
