@@ -126,6 +126,12 @@ This matters because:
 - Expand any event to see the full payload, command, and result
 - Click timeline icons to jump to specific events in the stream
 - Browse historical sessions with human-readable names (e.g., "twinkly-hugging-dragon")
+- Replay a finished session step by step, with play/pause, a scrubber, and 1×–100× speed
+- Get alerts for repeated tool failures, loops, slow or stuck tools, and permission denials
+- See token and cost totals per session in the sidebar, with a per-agent breakdown
+- Explore cross-session analytics: tool usage and failure rates, activity by day and hour, busiest projects
+- Export a session as Markdown, a self-contained HTML report, or raw JSON
+- Observe Gemini CLI sessions alongside Claude Code and Codex
 
 ## Architecture
 
