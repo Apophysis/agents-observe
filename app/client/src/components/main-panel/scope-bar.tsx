@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { LogsModal } from './logs-modal'
 import { AgentCombobox } from './agent-combobox'
 import { ExportMenu } from './export-menu'
+import { AlertsMenu } from './alerts-menu'
 import { ArrowDownToLine, SquarePen, BarChart3, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 
 export function ScopeBar() {
@@ -27,6 +28,8 @@ export function ScopeBar() {
       <AgentCombobox />
 
       <div className="flex items-center gap-1 shrink-0">
+        {/* Alerts (hidden when the session is clean) */}
+        <AlertsMenu sessionId={selectedSessionId} />
         {/* Follow */}
         <Button
           variant={autoFollow ? 'default' : 'ghost'}
