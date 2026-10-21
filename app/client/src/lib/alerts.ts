@@ -4,6 +4,9 @@
 // groupId, displayEventStream) plus a few well-known hook names.
 
 import type { EnrichedEvent } from '@/agents/types'
+import { stableStringify } from './stable-stringify'
+
+export { stableStringify }
 
 export type AlertKind =
   | 'repeated-failure'
@@ -54,17 +57,6 @@ export const TOOL_START_HOOKS = new Set(['PreToolUse', 'BeforeTool'])
 export const TOOL_RESULT_HOOKS = new Set(['PostToolUse', 'PostToolUseFailure', 'AfterTool'])
 const PERMISSION_DENIED_HOOKS = new Set(['PermissionDenied'])
 const API_ERROR_HOOKS = new Set(['StopFailure'])
-
-/** JSON with sorted object keys, so `{a,b}` and `{b,a}` hash the same. */
-export function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? ''
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
-  const obj = value as Record<string, unknown>
-  return `{${Object.keys(obj)
-    .sort()
-    .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`)
-    .join(',')}}`
-}
 
 function formatMinutes(ms: number): string {
   const min = ms / 60_000

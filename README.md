@@ -1,6 +1,6 @@
 # Agents Observe
 
-Real-time observability dashboard for Claude Code and Codex agents.
+Real-time observability dashboard for Claude Code, Codex, and Gemini CLI agents.
 
 Includes powerful filtering, searching, and visualization of multi-agent sessions with full replay and token usage stats.
 
@@ -179,6 +179,115 @@ A few commonly used ones:
 | `AGENTS_OBSERVE_API_BASE_URL` | `http://127.0.0.1:4981/api` | Full URL for the events endpoint. |
 
 See [`docs/ENVIRONMENT.md`](./docs/ENVIRONMENT.md) for the full list.
+
+### Gemini CLI
+
+Gemini CLI has no plugin system, so start the server yourself (`just start`, or
+leave a Claude Code session with the plugin running) and add the hooks to
+`~/.gemini/settings.json` (all projects) or `.gemini/settings.json` (one
+project). Replace `/path/to/agents-observe` with your clone's location:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "PreCompress": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`gemini-hook.sh` tags events with the `gemini` agent class and prints `{}`,
+since Gemini parses a hook's stdout as JSON. The model hooks (`BeforeModel`,
+`AfterModel`, `BeforeToolSelection`) are left out on purpose: `AfterModel` fires
+for every streamed chunk and would flood the dashboard.
 
 ### 3. Verify it works
 

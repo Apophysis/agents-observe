@@ -8,9 +8,10 @@ import {
 } from '../../../../../hooks/scripts/lib/agents/index.mjs'
 
 describe('agents registry', () => {
-  it('registers claude-code, codex, and default', () => {
+  it('registers claude-code, codex, gemini, and default', () => {
     expect(AGENT_LIBS['claude-code']).toBeDefined()
     expect(AGENT_LIBS.codex).toBeDefined()
+    expect(AGENT_LIBS.gemini).toBeDefined()
     expect(AGENT_LIBS.default).toBeDefined()
   })
 })
@@ -19,6 +20,7 @@ describe('getAgentClass', () => {
   it('returns the configured class when recognized', () => {
     expect(getAgentClass({ agentClass: 'claude-code' })).toBe('claude-code')
     expect(getAgentClass({ agentClass: 'codex' })).toBe('codex')
+    expect(getAgentClass({ agentClass: 'gemini' })).toBe('gemini')
   })
 
   it('returns "default" for unrecognized classes', () => {
