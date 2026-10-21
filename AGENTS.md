@@ -22,6 +22,7 @@ Restart Claude Code. The server auto-starts as a Docker container and the dashbo
 | `/observe start` | Start the server |
 | `/observe stop` | Stop the server |
 | `/observe restart` | Restart the server |
+| `/observe config` | View or change persistent settings (auto-shutdown, port, log level, …) |
 | `/observe logs` | Show recent container logs |
 | `/observe debug` | Diagnose server issues |
 

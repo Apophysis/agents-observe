@@ -13,6 +13,7 @@ import {
   ensureLocalDataDirs,
 } from './fs.mjs'
 import { maybeMigrateLegacyDb } from './migrate-db.mjs'
+import { configFilePath, readConfigFile, SETTABLE_VARS } from './config-file.mjs'
 
 // Absolute path to root of this project, where the plugin is installed
 const installDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../../')
@@ -25,16 +26,6 @@ export function getConfig(overrides = {}) {
   const pluginName = 'agents-observe'
   /** True when claude is running the scripts as via plugin hooks or mcp */
   const isPlugin = !!process.env.CLAUDE_PLUGIN_DATA
-
-  /** Runtime used by start scripts: docker | local | dev */
-  const runtime = overrides.runtime || process.env.AGENTS_OBSERVE_RUNTIME || 'docker'
-  /** True when running in dev mode (hot reload, vite client) */
-  const isDevRuntime = runtime === 'dev'
-  /** Shutdown delay in ms. 0 or negative disables auto-shutdown. Default 30s. */
-  const shutdownDelayMs = parseInt(
-    overrides.shutdownDelayMs || process.env.AGENTS_OBSERVE_SHUTDOWN_DELAY_MS || '30000',
-    10,
-  )
 
   const homeDir = process.env.HOME || ''
   const pluginDataDir = process.env.CLAUDE_PLUGIN_DATA
@@ -88,26 +79,50 @@ export function getConfig(overrides = {}) {
     }
   }
 
+  // Persistent settings from `/observe config` (<data root>/config.json),
+  // layered UNDER the real environment: an exported env var always wins.
+  // Everything below reads `env`, never process.env directly, so file
+  // values take effect wherever an env var would.
+  const configFile = configFilePath(localDataRootDir)
+  const env = { ...readConfigFile(configFile), ...process.env }
+  /** Settable vars present in the real environment (they shadow the file). */
+  const envOverrides = Object.fromEntries(
+    SETTABLE_VARS.filter((v) => process.env[v.key] !== undefined).map((v) => [
+      v.key,
+      process.env[v.key],
+    ]),
+  )
+
+  /** Runtime used by start scripts: docker | local | dev */
+  const runtime = overrides.runtime || env.AGENTS_OBSERVE_RUNTIME || 'docker'
+  /** True when running in dev mode (hot reload, vite client) */
+  const isDevRuntime = runtime === 'dev'
+  /** Shutdown delay in ms. 0 or negative disables auto-shutdown. Default 30s. */
+  const shutdownDelayMs = parseInt(
+    overrides.shutdownDelayMs || env.AGENTS_OBSERVE_SHUTDOWN_DELAY_MS || '30000',
+    10,
+  )
+
   const dataDir = `${localDataRootDir}/data`
 
   const serverPortFile = `${localDataRootDir}/${serverPortFileName}`
-  const serverPort = overrides.serverPort || process.env.AGENTS_OBSERVE_SERVER_PORT || '4981'
+  const serverPort = overrides.serverPort || env.AGENTS_OBSERVE_SERVER_PORT || '4981'
   const savedPort = readServerPortFile(serverPortFile)
-  const customApiBaseUrl = overrides.baseUrl || process.env.AGENTS_OBSERVE_API_BASE_URL || null
+  const customApiBaseUrl = overrides.baseUrl || env.AGENTS_OBSERVE_API_BASE_URL || null
   const apiBaseUrl =
     customApiBaseUrl ||
     (savedPort ? `http://127.0.0.1:${savedPort}/api` : `http://127.0.0.1:${serverPort}/api`)
   const baseOrigin = new URL(apiBaseUrl).origin
   const version = readVersionFile(tmpConfig)
   const dockerImage =
-    process.env.AGENTS_OBSERVE_DOCKER_IMAGE ||
+    env.AGENTS_OBSERVE_DOCKER_IMAGE ||
     `ghcr.io/simple10/agents-observe:${version ? `v${version}` : 'latest'}`
 
   // Notification trigger list. Three states — preserve the distinction:
   //   undefined  → agent-lib falls back to its default (['Notification'])
   //   []         → user opted out of all bells (explicit empty env var)
   //   [names...] → explicit list
-  const rawNotificationOnEvents = process.env.AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS
+  const rawNotificationOnEvents = env.AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS
   const notificationOnEvents =
     rawNotificationOnEvents === undefined
       ? undefined
@@ -116,7 +131,7 @@ export function getConfig(overrides = {}) {
           .map((s) => s.trim())
           .filter(Boolean)
 
-  const allowedCallbacksRaw = (process.env.AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS ?? 'all').trim()
+  const allowedCallbacksRaw = (env.AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS ?? 'all').trim()
   const allowedCallbacks = new Set(
     allowedCallbacksRaw.toLowerCase() === 'all'
       ? ALL_CALLBACK_HANDLERS
@@ -139,7 +154,7 @@ export function getConfig(overrides = {}) {
   // ~/.codex transcript dirs relabeled.
   const selinuxRelabelSetting = (
     overrides.selinuxRelabel ??
-    process.env.AGENTS_OBSERVE_SELINUX_RELABEL ??
+    env.AGENTS_OBSERVE_SELINUX_RELABEL ??
     'auto'
   )
     .toString()
@@ -153,6 +168,9 @@ export function getConfig(overrides = {}) {
   return {
     pluginName,
     isPlugin,
+    /** `/observe config` settings file and the env vars that shadow it. */
+    configFile,
+    envOverrides,
     pluginDataDir, // Only set when running as a plugin
     installDir,
     homeDir,
@@ -171,13 +189,13 @@ export function getConfig(overrides = {}) {
      * LAN access. In docker this is the host side of the `-p` mapping; in
      * local/dev it's passed to the server as the listen host.
      */
-    serverBindHost: overrides.bindHost || process.env.AGENTS_OBSERVE_BIND || '127.0.0.1',
+    serverBindHost: overrides.bindHost || env.AGENTS_OBSERVE_BIND || '127.0.0.1',
     /**
      * Raw AGENTS_OBSERVE_CORS_ORIGINS value: a comma-separated allowlist, or
      * `*` to allow any origin. Empty/unset → the server defaults to
      * reflecting loopback origins only. Passed through to the server env.
      */
-    corsOrigins: overrides.corsOrigins || process.env.AGENTS_OBSERVE_CORS_ORIGINS || '',
+    corsOrigins: overrides.corsOrigins || env.AGENTS_OBSERVE_CORS_ORIGINS || '',
     apiBaseUrl,
     hasCustomApiUrl: !!customApiBaseUrl,
     baseOrigin,
@@ -190,10 +208,9 @@ export function getConfig(overrides = {}) {
      */
     usingDefaultDataDir,
 
-    clientPort:
-      process.env.AGENTS_OBSERVE_DEV_CLIENT_PORT || (runtime === 'dev' ? '5174' : serverPort),
+    clientPort: env.AGENTS_OBSERVE_DEV_CLIENT_PORT || (runtime === 'dev' ? '5174' : serverPort),
 
-    agentClass: overrides.agentClass || process.env.AGENTS_OBSERVE_AGENT_CLASS || 'claude-code',
+    agentClass: overrides.agentClass || env.AGENTS_OBSERVE_AGENT_CLASS || 'claude-code',
 
     /**
      * Hook events that should stamp `meta.isNotification: true` on the
@@ -203,17 +220,15 @@ export function getConfig(overrides = {}) {
     notificationOnEvents,
 
     cliPath: resolve(installDir, './hooks/scripts/observe_cli.mjs'),
-    logLevel: (overrides.logLevel || process.env.AGENTS_OBSERVE_LOG_LEVEL || 'warn').toLowerCase(),
-    logsDir: resolve(installDir, process.env.AGENTS_OBSERVE_LOGS_DIR || `${localDataRootDir}/logs`),
+    logLevel: (overrides.logLevel || env.AGENTS_OBSERVE_LOG_LEVEL || 'warn').toLowerCase(),
+    logsDir: resolve(installDir, env.AGENTS_OBSERVE_LOGS_DIR || `${localDataRootDir}/logs`),
 
     /** Allowed server callbacks array */
     allowedCallbacks,
 
-    projectSlug: overrides.projectSlug || process.env.AGENTS_OBSERVE_PROJECT_SLUG || null,
+    projectSlug: overrides.projectSlug || env.AGENTS_OBSERVE_PROJECT_SLUG || null,
     containerName:
-      overrides.containerName ||
-      process.env.AGENTS_OBSERVE_DOCKER_CONTAINER_NAME ||
-      'agents-observe',
+      overrides.containerName || env.AGENTS_OBSERVE_DOCKER_CONTAINER_NAME || 'agents-observe',
     dockerImage,
 
     /* Local dir used to store sqlite database */
@@ -227,7 +242,7 @@ export function getConfig(overrides = {}) {
     expectedVersion: version,
 
     /** Max ms to wait for server startup in hook-autostart before returning a timeout message */
-    hookStartupTimeout: parseInt(process.env.AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT || '30000', 10),
+    hookStartupTimeout: parseInt(env.AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT || '30000', 10),
 
     /**
      * Maximum base64-encoded image data size (in chars) kept in the
@@ -237,15 +252,15 @@ export function getConfig(overrides = {}) {
      * balloon the event DB. Set to 0 to disable redaction entirely.
      */
     maxImageDataChars: parseInt(
-      overrides.maxImageDataChars || process.env.AGENTS_OBSERVE_MAX_IMAGE_DATA_CHARS || '50000',
+      overrides.maxImageDataChars || env.AGENTS_OBSERVE_MAX_IMAGE_DATA_CHARS || '50000',
       10,
     ),
 
     /* Test harness only — skip `docker pull` when image is pre-loaded. See docs/plans/_queued/spec-fresh-install-test-harness.md */
-    testSkipPull: overrides.testSkipPull || process.env.AGENTS_OBSERVE_TEST_SKIP_PULL === '1',
+    testSkipPull: overrides.testSkipPull || env.AGENTS_OBSERVE_TEST_SKIP_PULL === '1',
 
     /** When true, the server exposes /api/sessions/:id/transcript-stats and (in docker mode) the container bind-mounts each agent class's session dir read-only. On by default; set to '0' to disable. */
-    transcriptStatsEnabled: process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS !== '0',
+    transcriptStatsEnabled: env.AGENTS_OBSERVE_TRANSCRIPT_STATS !== '0',
 
     /**
      * Host paths to bind-mount when transcript stats are enabled. One
@@ -254,10 +269,9 @@ export function getConfig(overrides = {}) {
      * non-standard installs can override either via env vars.
      */
     transcriptClaudeHost:
-      process.env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE ||
-      resolve(homeDir, '.claude/projects'),
+      env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE || resolve(homeDir, '.claude/projects'),
     transcriptCodexHost:
-      process.env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE || resolve(homeDir, '.codex/sessions'),
+      env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE || resolve(homeDir, '.codex/sessions'),
 
     serverPortFile,
 

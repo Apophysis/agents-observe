@@ -101,6 +101,7 @@ Use the `/observe debug` claude command to help troubleshoot and fix installatio
 | `/observe start` | Start the server |
 | `/observe stop` | Stop the server |
 | `/observe restart` | Restart the MCP server |
+| `/observe config` | View or change persistent settings (auto-shutdown, port, log level, …) |
 | `/observe logs` | Show recent Docker container logs |
 | `/observe debug` | Diagnose server issues (health, docker logs, mcp.log, cli.log) |
 

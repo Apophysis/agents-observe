@@ -1,7 +1,7 @@
 ---
 name: observe
 description: Agents Observe dashboard and server management
-argument-hint: [view|stats|status|start|stop|restart|logs-server|logs-cli|logs-mcp|debug]
+argument-hint: [view|stats|status|start|stop|restart|config|logs-server|logs-cli|logs-mcp|debug]
 user_invocable: true
 ---
 
@@ -18,6 +18,7 @@ Agents Observe dashboard and server management.
 - `/observe start` — Start the server
 - `/observe stop` — Stop the server
 - `/observe restart` — Restart the server
+- `/observe config` — View or change persistent settings (e.g. auto-shutdown, port, log level)
 - `/observe logs-server` — Show recent Docker container logs
 - `/observe logs-cli` — Tail the local cli.log file
 - `/observe logs-mcp` — Tail the local mcp.log file
@@ -97,6 +98,25 @@ Opens the current session's stats modal in the dashboard, using a deep-link URL.
    scripts/cli.sh restart
    ```
 2. Show the output to the user. If successful, include the dashboard URL.
+
+### /observe config
+
+View or change persistent settings. They are stored in the plugin's data directory, so they survive plugin upgrades and apply to every Claude Code session.
+
+- **No further arguments** (`/observe config`): run
+  ```bash
+  scripts/cli.sh config list
+  ```
+  and show the output. Point out any value marked `(env — overrides file value)`.
+- **Explicit form** (`/observe config set KEY VALUE`, `get KEY`, `unset KEY`): pass the arguments straight through, e.g.
+  ```bash
+  scripts/cli.sh config set SHUTDOWN_DELAY_MS 0
+  ```
+- **Natural language** (`/observe config turn off auto-shutdown`, `/observe config use port 5000`): run `scripts/cli.sh config list` first to see the available keys and their descriptions, pick the matching key, then run `scripts/cli.sh config set <KEY> <VALUE>`. If the request is ambiguous or no key fits, ask instead of guessing.
+
+Keys may be given without the `AGENTS_OBSERVE_` prefix. To set an empty value, pass `KEY=` (e.g. `config set NOTIFICATION_ON_EVENTS=` disables notification bells).
+
+After a successful `set` or `unset`, relay the CLI's last line: settings marked for restart need `/observe restart`; offer to run it. If the CLI says the key is also set in the environment, explain that the environment value wins until it is removed from the shell profile or `~/.claude/settings.json`.
 
 ### /observe logs-server
 

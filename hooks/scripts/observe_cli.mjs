@@ -13,6 +13,7 @@ import { createLogger } from './lib/logger.mjs'
 import { startServer, stopServer } from './lib/docker.mjs'
 import { removeDatabase } from './lib/fs.mjs'
 import { hookCommand, hookSyncCommand, hookAutostartCommand } from './lib/hooks.mjs'
+import { configCommand } from './lib/config-file.mjs'
 
 const cliArgs = parseArgs(process.argv.slice(2))
 const config = getConfig(cliArgs)
@@ -32,6 +33,7 @@ switch (cliArgs.commands[0] || 'help') {
     console.log('  logs-server:     Show Docker container logs (passthrough, e.g. -f, -n 100)')
     console.log('  logs-cli [-n N]: Tail the local cli.log file (default 20 lines)')
     console.log('  logs-mcp [-n N]: Tail the local mcp.log file (default 20 lines)')
+    console.log('  config [list|get|set|unset|path]: View or change persistent settings')
     process.exit(0)
   case 'hook':
     hookCommand(config, log)
@@ -66,6 +68,8 @@ switch (cliArgs.commands[0] || 'help') {
   case 'logs-mcp':
     logsFileCommand('mcp.log')
     break
+  case 'config':
+    process.exit(configCommand(cliArgs.commands.slice(1), config))
   default:
     console.error(`Unknown command: ${cliArgs.commands[0]}`)
     console.error('Run `node observe_cli.mjs help` to see available commands.')
@@ -227,9 +231,10 @@ function confirm(prompt) {
 }
 
 function parseArgs(args) {
-  // `logs-server` passes remaining args through to `docker logs`, so once
-  // it's the active command, everything after is captured verbatim.
-  const passthroughCommands = new Set(['logs-server'])
+  // `logs-server` passes remaining args through to `docker logs`, and
+  // `config set` values may start with '-', so once either is the active
+  // command, everything after is captured verbatim.
+  const passthroughCommands = new Set(['logs-server', 'config'])
   const parsed = {
     commands: [],
     baseUrl: null,
