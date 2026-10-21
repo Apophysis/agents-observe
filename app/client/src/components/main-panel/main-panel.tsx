@@ -5,6 +5,7 @@ import { useSessions } from '@/hooks/use-sessions'
 import { EventProcessingProvider } from '@/agents/event-processing-context'
 import { SessionBreadcrumb } from './session-breadcrumb'
 import { ScopeBar } from './scope-bar'
+import { ReplayBar } from './replay-bar'
 import { EventFilterBar } from './event-filter-bar'
 import { ActivityTimeline } from '@/components/timeline/activity-timeline'
 import { EventStream } from '@/components/event-stream/event-stream'
@@ -82,6 +83,7 @@ function SessionView({ sessionId, projectId }: { sessionId: string; projectId: n
       <div className="flex-1 flex flex-col overflow-hidden">
         <SessionBreadcrumb />
         <ScopeBar />
+        <ReplayBar />
         <EventFilterBar />
         <ActivityTimeline />
         <EventStream key={sessionId} />

@@ -1,9 +1,10 @@
 import { create } from 'zustand'
-import type { Label } from '@/types'
+import type { Label, ParsedEvent } from '@/types'
 import type { EnrichedEvent } from '@/agents/types'
 import type { TimeRange } from '@/config/time-ranges'
 import { getServerHealth } from '@/lib/server-health'
 import { ACTIVITY_CONFIG } from '@/config/activity'
+import { computeReplayStops, replayCountAt, type ReplaySpeed } from '@/lib/replay'
 
 // URL hash grammar (positional, never pattern-based):
 //   #/                      → home
@@ -338,6 +339,24 @@ interface UIState {
   enterRewindMode: (events: EnrichedEvent[]) => void
   exitRewindMode: () => void
 
+  // Session replay: a snapshot of raw events revealed one visible row at a
+  // time (see lib/replay.ts). Runs on top of rewind mode so the timeline
+  // lays events out by session time. `replayEvents` null = not replaying.
+  replayEvents: ParsedEvent[] | null
+  /** Raw-event slice end for each replay position. */
+  replayStops: number[]
+  /** Visible rows revealed so far (0..replayStops.length). */
+  replayPos: number
+  /** Raw events shown at replayPos — what useEffectiveEvents slices to. */
+  replayCount: number
+  replayPlaying: boolean
+  replaySpeed: ReplaySpeed
+  startReplay: (rawEvents: ParsedEvent[], visibleIds: ReadonlySet<number>) => void
+  setReplayPos: (pos: number) => void
+  setReplayPlaying: (playing: boolean) => void
+  setReplaySpeed: (speed: ReplaySpeed) => void
+  stopReplay: () => void
+
   // Session sort order in sidebar
   sessionSortOrder: 'activity' | 'created'
   setSessionSortOrder: (order: 'activity' | 'created') => void
@@ -481,6 +500,14 @@ function computeViewFromState(state: {
   return null
 }
 
+const REPLAY_OFF = {
+  replayEvents: null,
+  replayStops: [] as number[],
+  replayPos: 0,
+  replayCount: 0,
+  replayPlaying: false,
+}
+
 export const useUIStore = create<UIState>((set, get) => ({
   sidebarCollapsed: false,
   sidebarWidth: 260,
@@ -557,6 +584,7 @@ export const useUIStore = create<UIState>((set, get) => ({
         rewindMode: false,
         frozenEvents: null,
         autoFollow: state.autoFollowBeforeRewind,
+        ...REPLAY_OFF,
       }),
     })
     const view = computeViewFromState(get())
@@ -594,6 +622,7 @@ export const useUIStore = create<UIState>((set, get) => ({
         rewindMode: false,
         frozenEvents: null,
         autoFollow: state.autoFollowBeforeRewind,
+        ...REPLAY_OFF,
       }),
     })
     const view = computeViewFromState(get())
@@ -806,7 +835,59 @@ export const useUIStore = create<UIState>((set, get) => ({
       rewindMode: false,
       frozenEvents: null,
       autoFollow: s.autoFollowBeforeRewind,
+      // Replay rides on rewind mode; leaving rewind ends it too.
+      ...REPLAY_OFF,
     })),
+
+  ...REPLAY_OFF,
+  replaySpeed: 5,
+  startReplay: (rawEvents, visibleIds) =>
+    set((s) => ({
+      replayEvents: rawEvents,
+      replayStops: computeReplayStops(rawEvents, visibleIds),
+      replayPos: 0,
+      replayCount: 0,
+      replayPlaying: true,
+      // Session-time timeline layout; frozenEvents stays null so the
+      // timeline renders the replay slice rather than a fixed snapshot.
+      rewindMode: true,
+      frozenEvents: null,
+      autoFollowBeforeRewind: s.rewindMode ? s.autoFollowBeforeRewind : s.autoFollow,
+      // Follow the newest revealed row in the event stream.
+      autoFollow: true,
+    })),
+  setReplayPos: (pos) =>
+    set((s) => {
+      if (!s.replayEvents) return {}
+      const clamped = Math.max(0, Math.min(s.replayStops.length, Math.round(pos)))
+      return {
+        replayPos: clamped,
+        replayCount: replayCountAt(s.replayStops, clamped, s.replayEvents.length),
+        // Reaching the end stops playback.
+        ...(clamped >= s.replayStops.length && { replayPlaying: false }),
+      }
+    }),
+  setReplayPlaying: (playing) =>
+    set((s) => {
+      if (!s.replayEvents) return {}
+      // Pressing play at the end restarts from the beginning.
+      if (playing && s.replayPos >= s.replayStops.length) {
+        return { replayPlaying: true, replayPos: 0, replayCount: 0 }
+      }
+      return { replayPlaying: playing }
+    }),
+  setReplaySpeed: (speed) => set({ replaySpeed: speed }),
+  stopReplay: () =>
+    set((s) =>
+      s.replayEvents
+        ? {
+            ...REPLAY_OFF,
+            rewindMode: false,
+            frozenEvents: null,
+            autoFollow: s.autoFollowBeforeRewind,
+          }
+        : {},
+    ),
 
   sessionSortOrder: 'activity',
   setSessionSortOrder: (order) => set({ sessionSortOrder: order }),

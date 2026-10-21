@@ -5,6 +5,7 @@ import { AgentCombobox } from './agent-combobox'
 import { ExportMenu } from './export-menu'
 import { AlertsMenu } from './alerts-menu'
 import { UsageChip } from './usage-chip'
+import { ReplayButton } from './replay-bar'
 import { ArrowDownToLine, SquarePen, BarChart3, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 
 export function ScopeBar() {
@@ -63,6 +64,8 @@ export function ScopeBar() {
             <ChevronsUpDown className="h-3.5 w-3.5" />
           )}
         </Button>
+        {/* Replay */}
+        <ReplayButton sessionId={selectedSessionId} />
         {/* Logs */}
         <LogsModal />
         {/* Stats */}

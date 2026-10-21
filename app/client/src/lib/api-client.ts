@@ -153,8 +153,19 @@ export const api = {
   getSessions: (projectId: number) => fetchJson<Session[]>(`/projects/${projectId}/sessions`),
   getSession: (sessionId: string) =>
     fetchJson<Session>(`/sessions/${encodeURIComponent(sessionId)}`),
-  getSessionUsage: (sessionId: string) =>
-    fetchJson<SessionUsage>(`/sessions/${encodeURIComponent(sessionId)}/usage`),
+  /** Token / cost totals. Resolves null when usage isn't available for the
+   *  session (no transcript, unsupported agent class, stats disabled) —
+   *  an expected state, not an error, so it must not raise the global
+   *  error toast. Server errors still throw. */
+  getSessionUsage: async (sessionId: string): Promise<SessionUsage | null> => {
+    const path = `/sessions/${encodeURIComponent(sessionId)}/usage`
+    const res = await fetch(`${API_BASE}${path}`).catch((err) => {
+      throw new ApiError(0, path, `Network error: ${err instanceof Error ? err.message : err}`)
+    })
+    if (res.status === 403 || res.status === 404 || res.status === 413) return null
+    if (!res.ok) throw new ApiError(res.status, path, `${res.status} ${res.statusText}`)
+    return (await res.json()) as SessionUsage
+  },
   getAgent: (agentId: string) => fetchJson<ServerAgent>(`/agents/${encodeURIComponent(agentId)}`),
   getAgents: (sessionId: string) =>
     fetchJson<ServerAgent[]>(`/sessions/${encodeURIComponent(sessionId)}/agents`),
