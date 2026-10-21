@@ -1,4 +1,4 @@
-import { useUIStore } from '@/stores/ui-store'
+import { useUIStore, ANALYTICS_VIEW } from '@/stores/ui-store'
 import { useEffectiveEvents } from '@/hooks/use-effective-events'
 import { useAgents } from '@/hooks/use-agents'
 import { useSessions } from '@/hooks/use-sessions'
@@ -11,9 +11,11 @@ import { EventStream } from '@/components/event-stream/event-stream'
 import { HomePage } from './home-page'
 import { ProjectPage } from './project-page'
 import { useRegionShortcuts } from '@/hooks/use-region-shortcuts'
+import { AnalyticsPage } from '@/components/analytics/analytics-page'
 
 export function MainPanel() {
-  const { selectedProjectId, selectedProjectSlug, selectedSessionId, routeError } = useUIStore()
+  const { selectedProjectId, selectedProjectSlug, selectedSessionId, routeError, currentView } =
+    useUIStore()
 
   // A session route renders as soon as we know the session id — even with no
   // resolved (or no existing) project. Unassigned sessions have no project at
@@ -35,6 +37,10 @@ export function MainPanel() {
   if (!selectedProjectId && selectedProjectSlug) {
     if (routeError === selectedProjectSlug) return <RouteNotFound target={selectedProjectSlug} />
     return <div className="flex-1" />
+  }
+
+  if (currentView === ANALYTICS_VIEW) {
+    return <AnalyticsPage projectId={selectedProjectId} />
   }
 
   if (!selectedProjectId) {

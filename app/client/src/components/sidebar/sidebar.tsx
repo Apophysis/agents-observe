@@ -1,5 +1,14 @@
 import { useCallback, useRef, useState } from 'react'
-import { PanelLeftClose, PanelLeftOpen, Moon, Sun, Wifi, WifiOff, Settings } from 'lucide-react'
+import {
+  PanelLeftClose,
+  PanelLeftOpen,
+  Moon,
+  Sun,
+  Wifi,
+  WifiOff,
+  Settings,
+  BarChart3,
+} from 'lucide-react'
 import { cn, isNewerVersion } from '@/lib/utils'
 import { focusSiblingMatching } from '@/lib/keyboard-nav'
 import { useUIStore } from '@/stores/ui-store'
@@ -131,6 +140,15 @@ export function Sidebar({ connected }: SidebarProps) {
         </Button>
         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openSettings()}>
           <Settings className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={() => useUIStore.getState().openAnalytics()}
+          title="Analytics"
+        >
+          <BarChart3 className="h-3.5 w-3.5" />
         </Button>
         {!sidebarCollapsed && (
           <button

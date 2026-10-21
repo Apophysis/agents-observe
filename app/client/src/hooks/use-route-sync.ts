@@ -1,6 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useUIStore, parseView, buildHash, PROJECT_PLACEHOLDER } from '@/stores/ui-store'
+import {
+  useUIStore,
+  parseView,
+  buildHash,
+  PROJECT_PLACEHOLDER,
+  ANALYTICS_VIEW,
+} from '@/stores/ui-store'
 import { useProjects } from '@/hooks/use-projects'
 import { api } from '@/lib/api-client'
 import type { Session } from '@/types'
@@ -191,6 +197,13 @@ export function useRouteSync() {
       if (state.editingSessionId !== targetId || state.editingSessionTab !== tab) {
         useUIStore.setState({ editingSessionId: targetId, editingSessionTab: tab })
       }
+      return
+    }
+
+    // Analytics is a page, not a modal — MainPanel renders it straight from
+    // currentView. Only meaningful without a session in the route.
+    if (parsed.scope === 'global' && parsed.name === ANALYTICS_VIEW) {
+      if (selectedSessionId) useUIStore.getState().setCurrentView(null)
       return
     }
 

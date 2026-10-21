@@ -1,6 +1,7 @@
 // app/server/src/storage/types.ts
 
 import type { Filter } from '../types'
+import type { AnalyticsQuery, AnalyticsResult } from './analytics'
 
 export class DuplicateEventSignatureError extends Error {
   constructor(public readonly signatureHash: string) {
@@ -146,6 +147,8 @@ export interface EventStore {
    *  these are genuinely user-actionable. */
   getUnassignedSessions(limit?: number): Promise<any[]>
   healthCheck(): Promise<{ ok: boolean; error?: string }>
+  /** Cross-session aggregates for the Analytics view. */
+  getAnalytics(query: AnalyticsQuery): Promise<AnalyticsResult>
   /**
    * Scan all tables for rows with broken foreign keys and repair them.
    * - Sessions with invalid project_id → project_id set to NULL

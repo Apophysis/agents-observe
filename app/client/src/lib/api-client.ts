@@ -87,8 +87,57 @@ async function fetchVoid(path: string, init?: RequestInit): Promise<void> {
   }
 }
 
+export interface AnalyticsData {
+  since: number
+  totals: {
+    sessions: number
+    events: number
+    agents: number
+    prompts: number
+    toolCalls: number
+    toolFailures: number
+    permissionDenials: number
+    avgSessionMs: number | null
+    medianSessionMs: number | null
+  }
+  daily: {
+    day: string
+    sessions: number
+    events: number
+    toolCalls: number
+    toolFailures: number
+  }[]
+  hourly: { hour: number; events: number }[]
+  tools: { tool: string; calls: number; failures: number }[]
+  projects: {
+    projectId: number | null
+    name: string
+    slug: string | null
+    sessions: number
+    events: number
+    toolFailures: number
+  }[]
+  agentClasses: { agentClass: string; sessions: number }[]
+  longestSessions: {
+    id: string
+    slug: string | null
+    projectName: string | null
+    startedAt: number
+    durationMs: number
+    events: number
+  }[]
+}
+
 export const api = {
   getProjects: () => fetchJson<Project[]>('/projects'),
+  /** Cross-session aggregates. `projectId` scopes to one project. */
+  getAnalytics: (days: number, projectId?: number | null) => {
+    const params = new URLSearchParams({ days: String(days) })
+    // getTimezoneOffset is minutes WEST of UTC; the server wants east.
+    params.set('tz', String(-new Date().getTimezoneOffset()))
+    if (projectId != null) params.set('projectId', String(projectId))
+    return fetchJson<AnalyticsData>(`/analytics?${params}`)
+  },
   getPendingNotifications: (sinceTs: number) =>
     fetchJson<NotificationPayload[]>(`/notifications?since=${sinceTs}`),
   getRecentSessions: (limit?: number, since?: number) => {

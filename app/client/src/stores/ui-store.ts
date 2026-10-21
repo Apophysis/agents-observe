@@ -22,6 +22,9 @@ import { ACTIVITY_CONFIG } from '@/config/activity'
 // slug were literally '_' could not be distinguished — server slugs never are.
 export const PROJECT_PLACEHOLDER = '_'
 
+/** Deep-link view name for the cross-session Analytics page. */
+export const ANALYTICS_VIEW = 'analytics'
+
 // decodeURIComponent throws on malformed input (a stray '%'); fall back to the
 // raw segment so a hand-mangled URL degrades instead of crashing the router.
 function safeDecode(s: string): string {
@@ -259,6 +262,12 @@ interface UIState {
   // use-route-sync drives the reverse: URL view → modal state on load.
   currentView: string | null
   setCurrentView: (view: string | null) => void
+  /**
+   * Open the Analytics view as a single history entry. Global by default
+   * (`#/:analytics`); with `projectScoped`, keeps the current project and
+   * scopes the view to it (`#/<proj>:analytics`). Leaves any open session.
+   */
+  openAnalytics: (projectScoped?: boolean) => void
 
   // The session id or project slug from the URL that failed to resolve to a
   // real row. Held (not just logged) so MainPanel can render a "not found"
@@ -688,6 +697,20 @@ export const useUIStore = create<UIState>((set, get) => ({
     set({ currentView: view })
     const state = get()
     updateHash(state.selectedProjectSlug, state.selectedSessionId, view)
+  },
+
+  openAnalytics: (projectScoped = false) => {
+    // Reuse the selection actions for their cleanup (filter-state save,
+    // rewind exit) but push only the final hash.
+    suppressHashPush = true
+    try {
+      if (!projectScoped) get().setSelectedProject(null)
+      else if (get().selectedSessionId) get().setSelectedSessionId(null)
+    } finally {
+      suppressHashPush = false
+    }
+    set({ currentView: ANALYTICS_VIEW })
+    updateHash(get().selectedProjectSlug, null, ANALYTICS_VIEW)
   },
 
   routeError: null,
