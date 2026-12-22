@@ -6,6 +6,8 @@ import { createStore } from './storage'
 import { attachWebSocket, broadcastToSession, broadcastToAll, broadcastActivity } from './websocket'
 import { config } from './config'
 import { startConsumerSweep } from './consumer-tracker'
+import { startDigestScheduler } from './services/digest'
+import { digestDir } from './routes/digests'
 
 const store = createStore()
 const PORT = config.port
@@ -50,5 +52,12 @@ function start(retries = 3) {
   attachWebSocket(server as unknown as Server)
   startConsumerSweep()
 }
+
+// Weekly (by default) retro digest — catch-up schedule, see services/digest.ts.
+startDigestScheduler(store, {
+  dir: digestDir(),
+  intervalDays: config.digest.intervalDays,
+  webhookUrl: config.digest.webhookUrl || undefined,
+})
 
 start()

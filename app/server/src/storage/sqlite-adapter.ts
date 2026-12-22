@@ -22,7 +22,21 @@ import type { Filter, FilterRow, FilterPattern } from '../types'
 import { randomUUID } from 'node:crypto'
 import { SEED_FILTERS } from './seed-filters'
 import { queryAnalytics, type AnalyticsQuery, type AnalyticsResult } from './analytics'
-import { queryRetro, type RetroQuery, type RetroResult } from './retro'
+import {
+  queryRetro,
+  evaluateFixes,
+  type FixImpact,
+  type RetroQuery,
+  type RetroResult,
+} from './retro'
+import {
+  createImprovementsTable,
+  insertImprovement,
+  listImprovements,
+  deleteImprovement,
+  type Improvement,
+  type NewImprovement,
+} from './improvements'
 
 export class SqliteAdapter implements EventStore {
   private db: Database.Database
@@ -459,6 +473,8 @@ export class SqliteAdapter implements EventStore {
     this.db.exec(
       'CREATE INDEX IF NOT EXISTS idx_sessions_transcript_path ON sessions(transcript_path)',
     )
+
+    createImprovementsTable(this.db)
 
     this.migrateBackgroundTicks()
   }
@@ -1538,6 +1554,18 @@ export class SqliteAdapter implements EventStore {
 
   async getRetro(query: RetroQuery): Promise<RetroResult> {
     return queryRetro(this.db, query)
+  }
+
+  async createImprovement(input: NewImprovement): Promise<Improvement> {
+    return insertImprovement(this.db, input)
+  }
+
+  async listImprovementImpacts(projectId?: number | null): Promise<FixImpact[]> {
+    return evaluateFixes(this.db, listImprovements(this.db, projectId))
+  }
+
+  async deleteImprovement(id: number): Promise<boolean> {
+    return deleteImprovement(this.db, id)
   }
 
   async healthCheck(): Promise<{ ok: boolean; error?: string }> {

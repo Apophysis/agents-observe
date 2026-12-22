@@ -13,7 +13,7 @@ import {
   setConfigValue,
   unsetConfigValue,
 } from '../../../../hooks/scripts/lib/config-file.mjs'
-import { getConfig } from '../../../../hooks/scripts/lib/config.mjs'
+import { getConfig, getServerEnv } from '../../../../hooks/scripts/lib/config.mjs'
 
 const isolatedKeys = ['HOME', 'CLAUDE_PLUGIN_DATA', 'AGENTS_OBSERVE_LOCAL_DATA_ROOT']
 let savedEnv
@@ -136,6 +136,20 @@ describe('getConfig integration', () => {
     expect(config.notificationOnEvents).toEqual(['Stop', 'Notification'])
     expect(config.serverPort).toBe('4999')
     expect(config.envOverrides).toEqual({})
+  })
+
+  it('forwards digest settings to the server only when set', () => {
+    expect(getServerEnv(getConfig())).not.toHaveProperty('AGENTS_OBSERVE_DIGEST_INTERVAL_DAYS')
+    const path = configFilePath(root)
+    expect(setConfigValue(path, 'DIGEST_INTERVAL_DAYS', 'weekly')).toMatchObject({ ok: false })
+    expect(setConfigValue(path, 'DIGEST_WEBHOOK_URL', 'http://insecure')).toMatchObject({
+      ok: false,
+    })
+    setConfigValue(path, 'DIGEST_INTERVAL_DAYS', '0')
+    setConfigValue(path, 'DIGEST_WEBHOOK_URL', 'https://hooks.slack.com/services/x')
+    const env = getServerEnv(getConfig())
+    expect(env.AGENTS_OBSERVE_DIGEST_INTERVAL_DAYS).toBe('0')
+    expect(env.AGENTS_OBSERVE_DIGEST_WEBHOOK_URL).toBe('https://hooks.slack.com/services/x')
   })
 
   it('lets a real env var win over the file', () => {

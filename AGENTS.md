@@ -17,7 +17,9 @@ Restart Claude Code. The server auto-starts as a Docker container and the dashbo
 |---------|-------------|
 | `/observe view` | Open the current session in the dashboard |
 | `/observe stats` | Open the current session's stats modal |
-| `/observe improve [project\|all] [days]` | Find recurring agent problems and apply fixes (CLAUDE.md rules, allow rules) |
+| `/observe improve [project\|all] [days]` | Find recurring agent problems, apply and record fixes, and measure whether they worked |
+| `/observe improve fixes` | Show recorded fixes and their before/after impact |
+| `/observe improve digest` | Generate the retro digest now (it also runs weekly) |
 | `/observe` | Open the dashboard |
 | `/observe status` | Server health and config |
 | `/observe start` | Start the server |

@@ -262,6 +262,10 @@ export function getConfig(overrides = {}) {
     /** When true, the server exposes /api/sessions/:id/transcript-stats and (in docker mode) the container bind-mounts each agent class's session dir read-only. On by default; set to '0' to disable. */
     transcriptStatsEnabled: env.AGENTS_OBSERVE_TRANSCRIPT_STATS !== '0',
 
+    /** Retro digest schedule (days; 0 = off) and optional webhook, passed to the server. */
+    digestIntervalDays: env.AGENTS_OBSERVE_DIGEST_INTERVAL_DAYS ?? '',
+    digestWebhookUrl: env.AGENTS_OBSERVE_DIGEST_WEBHOOK_URL || '',
+
     /**
      * Host paths to bind-mount when transcript stats are enabled. One
      * pair per agent class. Defaults assume the standard CLI install
@@ -326,6 +330,14 @@ export function getServerEnv(config) {
       isDocker && config.transcriptStatsEnabled ? config.transcriptCodexHost : '',
     AGENTS_OBSERVE_TRANSCRIPT_CODEX_CONTAINER_BASE:
       isDocker && config.transcriptStatsEnabled ? '/host/.codex/sessions' : '',
+    // Digest schedule + webhook: forwarded only when set so the server's own
+    // defaults (weekly, no webhook) apply otherwise.
+    ...(config.digestIntervalDays !== ''
+      ? { AGENTS_OBSERVE_DIGEST_INTERVAL_DAYS: config.digestIntervalDays }
+      : {}),
+    ...(config.digestWebhookUrl
+      ? { AGENTS_OBSERVE_DIGEST_WEBHOOK_URL: config.digestWebhookUrl }
+      : {}),
     // Only forward the CORS allowlist when the user set one; otherwise leave
     // it unset so the server applies its loopback-reflect default.
     ...(config.corsOrigins ? { AGENTS_OBSERVE_CORS_ORIGINS: config.corsOrigins } : {}),

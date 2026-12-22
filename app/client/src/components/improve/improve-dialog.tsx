@@ -1,7 +1,14 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Check, ClipboardCopy, Download, Lightbulb, X } from 'lucide-react'
-import { api, type RetroData, type RetroFinding, type RetroScope } from '@/lib/api-client'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, ClipboardCopy, Download, Lightbulb, Send, Trash2, Wrench, X } from 'lucide-react'
+import {
+  api,
+  type FixImpact,
+  type ImprovementKind,
+  type RetroData,
+  type RetroFinding,
+  type RetroScope,
+} from '@/lib/api-client'
 import { useUIStore } from '@/stores/ui-store'
 import { downloadText } from '@/lib/session-export'
 import { formatPercent } from '@/lib/analytics-utils'
@@ -192,7 +199,7 @@ function RetroView({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Metric label="Sessions" value={String(m.sessions)} />
         <Metric
           label="Failure rate"
@@ -201,6 +208,12 @@ function RetroView({
           prev={p?.failureRate}
         />
         <Metric label="Retry loops" value={String(m.loops)} cur={m.loops} prev={p?.loops} />
+        <Metric
+          label="Loop cost (est.)"
+          value={m.wastedCostCents ? `≈${formatCostCents(m.wastedCostCents)}` : '—'}
+          cur={m.wastedCostCents}
+          prev={p?.wastedCostCents}
+        />
         <Metric
           label="Permission prompts"
           value={String(m.permissionPrompts)}
@@ -213,8 +226,16 @@ function RetroView({
           cur={m.permissionDenials}
           prev={p?.permissionDenials}
         />
+        <Metric
+          label="Early compactions"
+          value={String(m.earlyCompactions)}
+          cur={m.earlyCompactions}
+          prev={p?.earlyCompactions}
+        />
         <Metric label="Known cost" value={formatCostCents(m.costCents) ?? '—'} />
       </div>
+
+      {data.fixes.length > 0 && <FixList fixes={data.fixes} />}
 
       {data.findings.length === 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -237,7 +258,14 @@ function RetroView({
                   <div className="text-sm font-medium break-words">{f.title}</div>
                   <div className="text-[11px] text-muted-foreground">
                     {f.count}× in {f.sessions} session{f.sessions === 1 ? '' : 's'}
+                    {f.costCents ? ` · ≈${formatCostCents(f.costCents)}` : ''}
                   </div>
+                  {f.fixedBy && (
+                    <div className="text-[11px] mt-1 text-amber-600 dark:text-amber-400">
+                      Still happening after the fix of {shortDate(f.fixedBy.appliedAt)} (“
+                      {f.fixedBy.title}”). Revise that fix.
+                    </div>
+                  )}
                   <div className="text-xs mt-1">{f.suggestion}</div>
                   {f.examples.length > 0 && (
                     <ul className="mt-1.5 flex flex-col gap-0.5">
@@ -257,12 +285,15 @@ function RetroView({
                       ))}
                     </ul>
                   )}
+                  <MarkFixed finding={f} />
                 </div>
               </div>
             </li>
           ))}
         </ol>
       )}
+
+      {!('sessionId' in scope) && <DigestPanel />}
 
       <div className="rounded-md border border-border bg-muted/30 p-3 flex flex-col gap-2">
         <div className="text-xs font-medium">Close the loop</div>
@@ -271,8 +302,9 @@ function RetroView({
           {'sessionId' in scope || scope.projectId == null
             ? ' Claude Code'
             : ' a Claude Code session in this project'}{' '}
-          to have Claude propose and apply these fixes (it asks before editing). Or copy the brief
-          into any agent. Re-run Improve after a few sessions to see whether the numbers went down.
+          to have Claude propose and apply these fixes (it asks before editing) and record them, or
+          mark a finding as fixed yourself. Each recorded fix is then measured before vs after, so
+          you can see which ones worked.
         </p>
         <div className="flex gap-2">
           <Button size="sm" className="h-7 gap-1 text-xs" onClick={copyPrompt}>
@@ -289,6 +321,211 @@ function RetroView({
           </Button>
         </div>
       </div>
+    </div>
+  )
+}
+
+function shortDate(ts: number): string {
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+const KIND_LABEL: Record<ImprovementKind, string> = {
+  'claude-md-rule': 'CLAUDE.md rule',
+  'allow-rule': 'Allow rule',
+  'env-fix': 'Environment fix',
+  other: 'Other',
+}
+
+/** Default fix kind for a finding: allow rules for prompts, rules otherwise. */
+function defaultKind(f: RetroFinding): ImprovementKind {
+  if (f.kind === 'permission-prompt') return 'allow-rule'
+  if (f.kind === 'tool-failure') return 'env-fix'
+  return 'claude-md-rule'
+}
+
+const VERDICT: Record<FixImpact['verdict'], { label: string; className: string }> = {
+  improved: {
+    label: 'Improved',
+    className: 'text-green-600 dark:text-green-400 border-green-500/40',
+  },
+  'no-change': { label: 'No clear change', className: 'text-muted-foreground border-border' },
+  worse: { label: 'Got worse', className: 'text-red-600 dark:text-red-400 border-red-500/40' },
+  'too-early': { label: 'Too early', className: 'text-muted-foreground border-border' },
+  'no-baseline': { label: 'No baseline', className: 'text-muted-foreground border-border' },
+}
+
+function sideText(s: FixImpact['before']): string {
+  return `${s.count} in ${s.sessions} session${s.sessions === 1 ? '' : 's'}`
+}
+
+function useInvalidateRetro() {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: ['retro'] })
+}
+
+/** Recorded fixes with their before/after measurement. */
+function FixList({ fixes }: { fixes: FixImpact[] }) {
+  const invalidate = useInvalidateRetro()
+  const remove = useMutation({ mutationFn: api.deleteImprovement, onSuccess: invalidate })
+  return (
+    <section>
+      <h3 className="text-xs font-medium mb-1.5">Applied fixes</h3>
+      <ul className="flex flex-col gap-1.5">
+        {fixes.map((f) => {
+          const v = VERDICT[f.verdict]
+          return (
+            <li
+              key={f.id}
+              className="rounded-md border border-border px-3 py-2 flex gap-2 items-start"
+            >
+              <span
+                className={cn(
+                  'text-[10px] px-1.5 py-px rounded border shrink-0 mt-0.5 whitespace-nowrap',
+                  v.className,
+                )}
+              >
+                {v.label}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm break-words">
+                  {f.title}{' '}
+                  <span className="text-[11px] text-muted-foreground">
+                    {KIND_LABEL[f.kind]} · {shortDate(f.appliedAt)}
+                  </span>
+                </div>
+                <div className="text-[11px] text-muted-foreground break-words">
+                  {f.measure}: {sideText(f.before)} before → {sideText(f.after)} after
+                </div>
+              </div>
+              <button
+                className="text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                title="Delete this fix record"
+                onClick={() => remove.mutate(f.id)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** "Mark as fixed" — records a fix against a finding from the dashboard. */
+function MarkFixed({ finding }: { finding: RetroFinding }) {
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState('')
+  const [kind, setKind] = useState<ImprovementKind>(defaultKind(finding))
+  const invalidate = useInvalidateRetro()
+  const save = useMutation({
+    mutationFn: api.createImprovement,
+    onSuccess: () => {
+      setOpen(false)
+      setTitle('')
+      invalidate()
+    },
+  })
+  // A fix belongs to a project; the server resolves it from a session.
+  const sessionId = finding.examples[0]?.sessionId
+  if (!sessionId) return null
+
+  if (!open) {
+    return (
+      <button
+        className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+        onClick={() => setOpen(true)}
+      >
+        <Wrench className="h-3 w-3" /> Mark as fixed
+      </button>
+    )
+  }
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!title.trim()) return
+        save.mutate({
+          title: title.trim(),
+          kind,
+          sessionId,
+          findingId: finding.id,
+          findingTitle: finding.title,
+        })
+      }}
+    >
+      <select
+        className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
+        value={kind}
+        onChange={(e) => setKind(e.target.value as ImprovementKind)}
+        aria-label="Kind of fix"
+      >
+        {(Object.keys(KIND_LABEL) as ImprovementKind[]).map((k) => (
+          <option key={k} value={k}>
+            {KIND_LABEL[k]}
+          </option>
+        ))}
+      </select>
+      <input
+        className="h-7 flex-1 min-w-[180px] rounded-md border border-border bg-background px-2 text-xs"
+        placeholder="What did you change? e.g. Stop after two identical failures"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        autoFocus
+      />
+      <Button
+        type="submit"
+        size="sm"
+        className="h-7 text-xs"
+        disabled={!title.trim() || save.isPending}
+      >
+        Save
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 text-xs"
+        onClick={() => setOpen(false)}
+      >
+        Cancel
+      </Button>
+    </form>
+  )
+}
+
+/** Digest schedule status + "send now" (window retros only). */
+function DigestPanel() {
+  const queryClient = useQueryClient()
+  const { data } = useQuery({ queryKey: ['digests'], queryFn: api.getDigests, staleTime: 30_000 })
+  const run = useMutation({
+    mutationFn: api.runDigest,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['digests'] }),
+  })
+  if (!data) return null
+  const last = run.data ?? data.state.last
+  return (
+    <div className="rounded-md border border-border p-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div className="min-w-0 flex-1 text-xs">
+        <div className="font-medium">Retro digest</div>
+        <div className="text-muted-foreground">
+          {data.intervalDays > 0 ? `Every ${data.intervalDays} days` : 'Schedule off'}
+          {data.webhookConfigured ? ', also sent to your webhook' : ''}.{' '}
+          {last ? `Last: ${shortDate(last.generatedAt)}` : 'None yet'}
+          {last?.webhook.status === 'failed' ? ` (webhook failed: ${last.webhook.detail})` : ''}.
+          Saved in <code className="font-mono break-all">{data.dir}</code>
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-7 gap-1 text-xs"
+        onClick={() => run.mutate()}
+        disabled={run.isPending}
+      >
+        <Send className="h-3.5 w-3.5" /> {run.isPending ? 'Generating…' : 'Generate now'}
+      </Button>
     </div>
   )
 }

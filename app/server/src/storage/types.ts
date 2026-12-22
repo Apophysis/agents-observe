@@ -2,7 +2,8 @@
 
 import type { Filter } from '../types'
 import type { AnalyticsQuery, AnalyticsResult } from './analytics'
-import type { RetroQuery, RetroResult } from './retro'
+import type { FixImpact, RetroQuery, RetroResult } from './retro'
+import type { Improvement, NewImprovement } from './improvements'
 
 export class DuplicateEventSignatureError extends Error {
   constructor(public readonly signatureHash: string) {
@@ -154,6 +155,11 @@ export interface EventStore {
   getAnalytics(query: AnalyticsQuery): Promise<AnalyticsResult>
   /** Recurring-problem findings + an improvement prompt (Improve / `/observe improve`). */
   getRetro(query: RetroQuery): Promise<RetroResult>
+  /** Record an applied fix (CLAUDE.md rule, allow rule, …) for before/after measurement. */
+  createImprovement(input: NewImprovement): Promise<Improvement>
+  /** Recorded fixes in a scope with measured impact. undefined = all projects. */
+  listImprovementImpacts(projectId?: number | null): Promise<FixImpact[]>
+  deleteImprovement(id: number): Promise<boolean>
   /**
    * Scan all tables for rows with broken foreign keys and repair them.
    * - Sessions with invalid project_id → project_id set to NULL

@@ -47,6 +47,13 @@ function readVersion(): string {
   return 'unknown'
 }
 
+/** Digest interval in days: unset → 7, 0 → off, unparseable → 7 (never silently off). */
+export function parseIntervalDays(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return 7
+  const n = parseFloat(raw)
+  return Number.isFinite(n) ? Math.max(0, n) : 7
+}
+
 export const config = {
   apiId: 'agents-observe',
   runtime: detectRuntime(),
@@ -99,6 +106,15 @@ export const config = {
   consumerTtlMs: 30_000,
   sweepIntervalMs: 10_000,
   startupGraceMs: 60_000,
+
+  // Retro digest (services/digest.ts). Every `intervalDays` days a Markdown
+  // digest is written to <dataDir>/digests and, when set, POSTed to
+  // `webhookUrl` (Slack / Discord formatted by host, generic JSON
+  // otherwise). 0 disables the schedule; a manual run still works.
+  digest: {
+    intervalDays: parseIntervalDays(process.env.AGENTS_OBSERVE_DIGEST_INTERVAL_DAYS),
+    webhookUrl: process.env.AGENTS_OBSERVE_DIGEST_WEBHOOK_URL || '',
+  },
 
   transcriptStats: {
     enabled: process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS !== '0',

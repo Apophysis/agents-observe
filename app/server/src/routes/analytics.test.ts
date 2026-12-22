@@ -66,3 +66,59 @@ describe('GET /api/retro', () => {
     expect((await app.request('/api/retro?days=0')).status).toBe(400)
   })
 })
+
+describe('/api/improvements', () => {
+  const post = (body: unknown) =>
+    app.request('/api/improvements', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+  test('records a fix against the session project and lists it with impact', async () => {
+    const res = await post({
+      title: 'Stop retrying make',
+      kind: 'claude-md-rule',
+      sessionId: 's1',
+      findingId: 'f_0123456789',
+      detail: 'Stop after two identical failures.',
+    })
+    expect(res.status).toBe(201)
+    const created = await res.json()
+    expect(created).toMatchObject({ kind: 'claude-md-rule', findingId: 'f_0123456789' })
+    expect(created.projectId).toBeTypeOf('number')
+
+    const list = await (await app.request('/api/improvements?sameProjectAs=s1')).json()
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ title: 'Stop retrying make', verdict: 'too-early' })
+    expect(await (await app.request('/api/improvements?project=unassigned')).json()).toEqual([])
+
+    const del = await app.request(`/api/improvements/${created.id}`, { method: 'DELETE' })
+    expect(del.status).toBe(200)
+    expect(
+      (await app.request(`/api/improvements/${created.id}`, { method: 'DELETE' })).status,
+    ).toBe(404)
+  })
+
+  test('validates input', async () => {
+    expect((await post({ kind: 'other', sessionId: 's1' })).status).toBe(400)
+    expect((await post({ title: 'x', kind: 'nope', sessionId: 's1' })).status).toBe(400)
+    expect((await post({ title: 'x', findingId: 'bad', sessionId: 's1' })).status).toBe(400)
+    expect((await post({ title: 'x' })).status).toBe(400)
+    expect((await post({ title: 'x', sessionId: 'missing' })).status).toBe(404)
+    expect((await post({ title: 'x', projectId: null })).status).toBe(201)
+  })
+})
+
+describe('/api/improvements finding title lookup', () => {
+  test('fills the finding title from the recent retro when only the id is sent', async () => {
+    const retro = await (await app.request('/api/retro?days=7&project=alpha')).json()
+    const finding = retro.findings[0]
+    const res = await app.request('/api/improvements', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Fix make', sessionId: 's1', findingId: finding.id }),
+    })
+    expect((await res.json()).findingTitle).toBe(finding.title)
+  })
+})

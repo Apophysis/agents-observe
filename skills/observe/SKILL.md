@@ -14,7 +14,9 @@ Agents Observe dashboard and server management.
 - `/observe view` — Open the current session in the dashboard
 - `/observe stats` — Open the current session's stats modal in the dashboard
 - `/observe` — Open the dashboard URL
-- `/observe improve [project|all] [days]` — Find recurring agent problems and fix them (CLAUDE.md rules, permission allow rules)
+- `/observe improve [project|all] [days]` — Find recurring agent problems, apply and record fixes, and measure whether they worked
+- `/observe improve fixes` — Show recorded fixes and their before/after impact
+- `/observe improve digest` — Generate the retro digest now
 - `/observe status` — Show server health and config details
 - `/observe start` — Start the server
 - `/observe stop` — Stop the server
@@ -59,7 +61,9 @@ Opens the current session's stats modal in the dashboard, using a deep-link URL.
 
 ### /observe improve
 
-Closes the improvement loop: turn what the dashboard observed (recurring tool failures, retry loops, permission prompts, denials, slow tools) into concrete fixes, then measure whether they helped.
+Closes the improvement loop: turn what the dashboard observed (recurring tool failures, retry loops, permission prompts, denials, slow tools, and wasted cost) into concrete fixes, record each fix, and measure whether it worked.
+
+Sub-commands: `/observe improve fixes` (what was fixed and whether it worked) and `/observe improve digest` (send the retro digest now) are described after the main flow.
 
 1. Pick the scope from the arguments and run the matching command:
    - no argument → this session:
@@ -75,14 +79,36 @@ Closes the improvement loop: turn what the dashboard observed (recurring tool fa
      scripts/cli.sh improve --days 14
      ```
    If the command exits 1, show its output (usually the server isn't running → suggest `/observe start`) and stop.
-2. The output is a Markdown brief with metrics (compared with the previous period for `project` / `all`), findings with evidence, and a "What to do" section. Follow that section:
+2. The output is a Markdown brief with metrics (compared with the previous period for `project` / `all`), the impact of fixes applied earlier, findings with evidence and a finding id each, and a "What to do" section. Follow that section:
+   - Start with **Applied fixes and their impact**: tell the user which earlier fixes worked. For a fix that made no difference or got worse, propose revising or removing it. A finding marked "a fix was already applied" means the existing rule needs revising, not a second rule.
    - Investigate the evidence where it helps (read the failing script, check the command) before proposing a fix.
-   - Propose ONE concrete change per finding worth acting on, citing the finding: a CLAUDE.md rule or command note, a `permissions.allow` entry in `.claude/settings.json`, or an environment / script fix. Say which findings you are skipping and why.
+   - Propose ONE concrete change per finding worth acting on, citing the finding: a CLAUDE.md rule or command note, a `permissions.allow` entry in `.claude/settings.json`, a cheaper model for small tasks, or an environment / script fix. Say which findings you are skipping and why.
    - Present the list and **ask before editing any file**. Never propose allow rules for destructive commands (`rm`, `git push --force`, `git reset --hard`, …).
 3. Apply only what the user approves. When editing `.claude/settings.json`, merge into the existing `permissions.allow` array — never remove or reorder existing entries. Keep CLAUDE.md additions short and imperative, under a heading such as `## Lessons from past sessions`.
-4. Finish by telling the user to re-run `/observe improve project` after a few more sessions: the metrics section shows whether failure rate, loops, and permission prompts went down.
+4. **Record every change you applied**, one command per change, using the finding id from the brief, so the next retro can prove whether it worked:
+   ```bash
+   scripts/cli.sh improve record --session ${CLAUDE_SESSION_ID} --finding f_0123456789 --kind claude-md-rule --title "Stop after two identical build failures" --detail "<the rule text you added>"
+   ```
+   `--kind` is one of `claude-md-rule`, `allow-rule`, `env-fix`, `other`. Keep `--title` short (what changed, not why). Quote values; leave out `--finding` only for a change that targets no single finding.
+5. Finish by telling the user what was recorded, and that `/observe improve project` after a few more sessions will show, per fix, whether the targeted problem dropped.
 
-If the brief says there are no findings, say so and stop — don't invent changes.
+If the brief says there are no findings and no fixes to review, say so and stop — don't invent changes.
+
+#### /observe improve fixes
+
+List recorded fixes for this session's project with their before/after measurement:
+```bash
+scripts/cli.sh improve fixes --project-of ${CLAUDE_SESSION_ID}
+```
+Summarize which worked, which made no difference, and which are too recent to judge. To delete a fix recorded by mistake: `scripts/cli.sh improve forget <id>` (ask first).
+
+#### /observe improve digest
+
+Generate the retro digest now (it also runs automatically every 7 days by default) and send it to the configured webhook, if any:
+```bash
+scripts/cli.sh improve digest
+```
+Report where the digest was written and whether the webhook delivery worked. The schedule and webhook are set with `/observe config set DIGEST_INTERVAL_DAYS <days>` (0 = off) and `/observe config set DIGEST_WEBHOOK_URL <https url>`, followed by `/observe restart`.
 
 ### /observe (no args)
 

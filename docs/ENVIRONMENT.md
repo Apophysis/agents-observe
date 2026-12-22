@@ -71,6 +71,17 @@ In `docker` runtime the CLI populates these from the resolved host paths and mou
 
 ---
 
+## Retro digest
+
+A periodic summary of recurring agent problems, how the metrics moved, whether recorded fixes worked, and estimated wasted cost. Written to `<data root>/data/digests/digest-YYYY-MM-DD.md`. The server only runs while agents do, so the schedule catches up: an hourly check sends the digest once it is due, at the next start if the period passed while the server was down. The first digest comes one period after the schedule first starts. Both variables can be set with `/observe config` and need `/observe restart`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AGENTS_OBSERVE_DIGEST_INTERVAL_DAYS` | `7` | Days between digests. `0` turns the schedule off (`/observe improve digest` still works). Unparseable values fall back to `7`. |
+| `AGENTS_OBSERVE_DIGEST_WEBHOOK_URL` | *(unset)* | Also POST each digest here. Slack incoming webhooks (`hooks.slack.com`) get `{ "text": … }` in Slack formatting, Discord webhooks get `{ "content": … }` (truncated to 2000 characters), and any other URL gets generic JSON (`title`, `markdown`, `metrics`, `previous`, `findings`, `fixes`). For email, point it at any webhook-to-email service. Must be `https://`. |
+
+---
+
 ## Docker / runtime selection
 
 Controls where and how the server runs.

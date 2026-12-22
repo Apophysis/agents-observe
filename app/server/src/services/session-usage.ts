@@ -26,6 +26,8 @@ export interface SessionUsage extends UsageTotals {
   transcriptSize: number
   /** Per agent id. The main agent's id is the session id. */
   agents: Record<string, UsageTotals>
+  /** Per model: API calls and cost. Absent on caches written before it existed. */
+  models?: Record<string, { calls: number; costCents: number | null }>
 }
 
 export type TranscriptLoadError = {
@@ -134,6 +136,9 @@ export function summarizeUsage(
     transcriptMtimeMs: file.mtimeMs,
     transcriptSize: file.size,
     agents,
+    models: Object.fromEntries(
+      stats.byModel.map((m) => [m.model, { calls: m.calls, costCents: m.costCents }]),
+    ),
   }
 }
 
@@ -175,7 +180,12 @@ export async function getSessionUsage(
 
   const session = await store.getSessionById(sessionId)
   const cached = parseCached(session?.usage)
-  if (cached && cached.transcriptMtimeMs === load.mtimeMs && cached.transcriptSize === load.size) {
+  if (
+    cached &&
+    cached.models !== undefined &&
+    cached.transcriptMtimeMs === load.mtimeMs &&
+    cached.transcriptSize === load.size
+  ) {
     return cached
   }
   const stats = await parseSessionTranscripts(sessionId, store, load.resolved)

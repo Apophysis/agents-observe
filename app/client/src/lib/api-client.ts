@@ -138,12 +138,22 @@ export interface RetroMetrics {
   permissionPrompts: number
   permissionDenials: number
   slowTools: number
+  earlyCompactions: number
   costCents: number | null
+  /** Estimated cost of failing retry loops (cents). */
+  wastedCostCents: number | null
 }
 
 export interface RetroFinding {
   id: string
-  kind: 'tool-failure' | 'loop' | 'permission-prompt' | 'permission-denied' | 'slow-tool'
+  kind:
+    | 'tool-failure'
+    | 'loop'
+    | 'permission-prompt'
+    | 'permission-denied'
+    | 'slow-tool'
+    | 'early-compaction'
+    | 'expensive-model'
   severity: 'high' | 'medium' | 'low'
   title: string
   tool: string
@@ -151,6 +161,32 @@ export interface RetroFinding {
   sessions: number
   suggestion: string
   examples: { sessionId: string; eventId: number; input: string; error?: string }[]
+  costCents?: number
+  /** A recorded fix targets this finding, yet it still occurs. */
+  fixedBy?: { id: number; title: string; appliedAt: number }
+}
+
+export type ImprovementKind = 'claude-md-rule' | 'allow-rule' | 'env-fix' | 'other'
+
+export interface Improvement {
+  id: number
+  projectId: number | null
+  kind: ImprovementKind
+  title: string
+  detail: string | null
+  findingId: string | null
+  findingTitle: string | null
+  sessionId: string | null
+  appliedAt: number
+  createdAt: number
+}
+
+export interface FixImpact extends Improvement {
+  measure: string
+  windowMs: number
+  before: { count: number; sessions: number; perSession: number | null }
+  after: { count: number; sessions: number; perSession: number | null }
+  verdict: 'improved' | 'no-change' | 'worse' | 'too-early' | 'no-baseline'
 }
 
 export interface RetroData {
@@ -158,7 +194,26 @@ export interface RetroData {
   metrics: RetroMetrics
   previous: RetroMetrics | null
   findings: RetroFinding[]
+  fixes: FixImpact[]
   prompt: string
+}
+
+export interface DigestRun {
+  name: string
+  file: string
+  generatedAt: number
+  since: number
+  until: number
+  sessions: number
+  webhook: { status: 'sent' | 'failed' | 'skipped'; detail?: string }
+}
+
+export interface DigestInfo {
+  intervalDays: number
+  webhookConfigured: boolean
+  dir: string
+  state: { lastRunAt: number | null; last: DigestRun | null }
+  files: { name: string; size: number; modifiedAt: number }[]
 }
 
 /** Retro scope: one session, or a window of days (optionally one project). */
@@ -176,6 +231,24 @@ export const api = {
     }
     return fetchJson<RetroData>(`/retro?${params}`)
   },
+  /** Record an applied fix so later retros measure it before vs after. */
+  createImprovement: (input: {
+    title: string
+    kind: ImprovementKind
+    sessionId: string
+    findingId?: string
+    findingTitle?: string
+    detail?: string
+  }) =>
+    fetchJson<Improvement>('/improvements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  deleteImprovement: (id: number) =>
+    fetchJson<{ ok: true }>(`/improvements/${id}`, { method: 'DELETE' }),
+  getDigests: () => fetchJson<DigestInfo>('/digests'),
+  runDigest: () => fetchJson<DigestRun>('/digests/run', { method: 'POST' }),
   /** Cross-session aggregates. `projectId` scopes to one project. */
   getAnalytics: (days: number, projectId?: number | null) => {
     const params = new URLSearchParams({ days: String(days) })

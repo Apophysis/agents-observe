@@ -96,7 +96,9 @@ Use the `/observe debug` claude command to help troubleshoot and fix installatio
 |-------|-------------|
 | `/observe view` | Open the current session in the dashboard |
 | `/observe stats` | Open the current session's stats modal in the dashboard |
-| `/observe improve [project\|all] [days]` | Find recurring agent problems and apply fixes (CLAUDE.md rules, allow rules) |
+| `/observe improve [project\|all] [days]` | Find recurring agent problems, apply and record fixes, and measure whether they worked |
+| `/observe improve fixes` | Show recorded fixes and their before/after impact |
+| `/observe improve digest` | Generate the retro digest now (it also runs weekly) |
 | `/observe` | Open the dashboard URL and check if the server is running |
 | `/observe status` | Show server health, version, runtime, and config details |
 | `/observe start` | Start the server |
@@ -132,7 +134,8 @@ This matters because:
 - See token and cost totals per session in the sidebar, with a per-agent breakdown
 - Explore cross-session analytics: tool usage and failure rates, activity by day and hour, busiest projects
 - Export a session as Markdown, a self-contained HTML report, or raw JSON
-- Close the improvement loop: the **Improve** button (session toolbar, Analytics page) and `/observe improve` find recurring failures, retry loops, permission prompts, and slow tools, suggest a fix for each, and track whether the numbers drop
+- Close the improvement loop: the **Improve** button (session toolbar, Analytics page) and `/observe improve` find recurring failures, retry loops, permission prompts, slow tools, and wasted cost (failing loops, early auto-compaction, top-tier models on small tasks), suggest a fix for each, record the fixes you apply, and measure each one before vs after
+- Get a weekly retro digest as a Markdown file, or in Slack, Discord, or any webhook
 - Observe Gemini CLI sessions alongside Claude Code and Codex
 
 ## Architecture

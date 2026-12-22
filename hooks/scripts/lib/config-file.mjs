@@ -121,6 +121,29 @@ export const SETTABLE_VARS = [
     validate: oneOf(['0', '1']),
   },
   {
+    key: 'AGENTS_OBSERVE_DIGEST_INTERVAL_DAYS',
+    default: '7',
+    applies: 'restart',
+    description:
+      'Days between retro digests (written to <data root>/data/digests). 0 turns it off.',
+    validate: (v) => (/^\d+(\.\d+)?$/.test(v) ? null : 'must be a number of days (0 = off)'),
+  },
+  {
+    key: 'AGENTS_OBSERVE_DIGEST_WEBHOOK_URL',
+    default: '',
+    applies: 'restart',
+    description:
+      'Also POST each digest here: a Slack or Discord webhook, or any URL (generic JSON).',
+    validate: (v) => {
+      if (v === '') return null
+      try {
+        return new URL(v).protocol === 'https:' ? null : 'must be an https:// URL'
+      } catch {
+        return 'must be a URL'
+      }
+    },
+  },
+  {
     key: 'AGENTS_OBSERVE_RUNTIME',
     default: 'docker',
     applies: 'restart',
