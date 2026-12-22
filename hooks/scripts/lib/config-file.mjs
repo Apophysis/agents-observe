@@ -8,10 +8,14 @@
 // hook-side settings apply immediately; server-side settings need
 // `/observe restart`. No dependencies — Node.js built-ins only.
 
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, renameSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { ALL_CALLBACK_HANDLERS } from './callbacks.mjs'
 
 export const CONFIG_FILE_NAME = 'config.json'
+
+/** Anything this size or larger is not a settings file; hooks must not spend time on it. */
+const MAX_CONFIG_FILE_BYTES = 64 * 1024
 
 const LOG_LEVELS = ['error', 'warn', 'info', 'debug', 'trace']
 
@@ -21,41 +25,77 @@ const intRange = (min, max) => (v) => {
   if (n < min || n > max) return `must be between ${min} and ${max}`
   return null
 }
+const canonicalInt = (v) => String(Number(v))
+
 /**
- * The persistent config file must never publish the dashboard beyond this
- * machine. A real environment variable can still do it, deliberately.
+ * The persistent config file must never publish the dashboard, or send events,
+ * beyond this machine. A real environment variable can still do it, deliberately.
  */
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 const loopbackHost = (v) =>
-  LOOPBACK_HOSTS.has(v.toLowerCase())
+  v === '127.0.0.1' || v.toLowerCase() === 'localhost'
     ? null
-    : 'must be a loopback address (127.0.0.1, localhost or ::1). To publish on the LAN, set the ' +
+    : 'must be the loopback address 127.0.0.1. To publish on the LAN, set the ' +
       'AGENTS_OBSERVE_BIND environment variable yourself; the config file refuses it.'
 
-const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i
-const loopbackOrigins = (v) => {
+const loopbackApiUrl = (v) => {
   if (v === '') return null
-  const bad = v
-    .split(',')
-    .map((o) => o.trim())
-    .filter((o) => o && !LOOPBACK_ORIGIN.test(o))
-  return bad.length === 0
-    ? null
-    : 'must list loopback origins only (http://localhost:PORT, http://127.0.0.1:PORT), never * or a remote ' +
-        'origin. Set the AGENTS_OBSERVE_CORS_ORIGINS environment variable yourself to allow others.'
+  let u
+  try {
+    u = new URL(v)
+  } catch {
+    return 'must be a URL'
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'must be an http(s) URL'
+  if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
+    return (
+      'must point at this machine (http://127.0.0.1:PORT/api). To use a remote server, set the ' +
+      'AGENTS_OBSERVE_API_BASE_URL environment variable yourself; the config file refuses it.'
+    )
+  }
+  if (u.username || u.password || u.search || u.hash) {
+    return 'must not contain credentials, a query string or a fragment'
+  }
+  return null
 }
+/** Store the parsed form, so what was validated is exactly what hooks request. */
+const canonicalApiUrl = (v) => {
+  if (v === '') return v
+  const u = new URL(v)
+  return u.origin + u.pathname.replace(/\/+$/, '')
+}
+
+const isAllOrNone = (v) => ['', 'all', 'none'].includes(v.toLowerCase())
+const callbackList = (v) =>
+  isAllOrNone(v) || v.split(',').every((s) => ALL_CALLBACK_HANDLERS.includes(s.trim()))
+    ? null
+    : `must be all, none, empty, or a comma-separated list of: ${ALL_CALLBACK_HANDLERS.join(', ')}`
 
 const oneOf = (values) => (v) =>
   values.includes(v.toLowerCase()) ? null : `must be one of: ${values.join(', ')}`
+const lowerCase = (v) => v.toLowerCase()
 
 /**
- * Settings `/observe config` may change. Deliberately excludes
+ * Variables the config file used to accept (or might be expected to) that only
+ * a real environment variable may set. A file value for one is ignored.
+ */
+const ENV_ONLY_VARS = new Set([
+  'AGENTS_OBSERVE_DOCKER_IMAGE',
+  'AGENTS_OBSERVE_RUNTIME',
+  'AGENTS_OBSERVE_CORS_ORIGINS',
+  'AGENTS_OBSERVE_REDACT_PATTERNS_PATH',
+])
+const ENV_ONLY_REASON = 'can only be set as a real environment variable, not in the config file'
+
+/**
+ * Settings `/observe config` may change. Deliberately excludes ENV_ONLY_VARS,
  * AGENTS_OBSERVE_LOCAL_DATA_ROOT (the file lives inside it),
  * AGENTS_OBSERVE_AGENT_CLASS (set per agent by its hook wrapper), and
  * AGENTS_OBSERVE_PROJECT_SLUG (per project, not per user).
  *
  * `applies`: 'next-event' — picked up by the next hook;
  *            'restart'    — needs `/observe restart`.
+ * `validate` gets the trimmed value and returns an error or null; the optional
+ * `normalize` then maps a valid value to the canonical form that is stored.
  */
 export const SETTABLE_VARS = [
   {
@@ -64,6 +104,7 @@ export const SETTABLE_VARS = [
     applies: 'restart',
     description: 'Ms with no dashboard clients before the server auto-stops. 0 disables.',
     validate: intRange(-1, 7 * 24 * 60 * 60 * 1000),
+    normalize: canonicalInt,
   },
   {
     key: 'AGENTS_OBSERVE_SERVER_PORT',
@@ -71,22 +112,16 @@ export const SETTABLE_VARS = [
     applies: 'restart',
     description: 'Dashboard / API port.',
     validate: intRange(1, 65535),
+    normalize: canonicalInt,
   },
   {
     key: 'AGENTS_OBSERVE_BIND',
     default: '127.0.0.1',
     applies: 'restart',
     description:
-      'Host interface the server is published on. Loopback only here; LAN needs the env var.',
+      'Host interface the server is published on. Only 127.0.0.1 here; LAN needs the env var.',
     validate: loopbackHost,
-  },
-  {
-    key: 'AGENTS_OBSERVE_CORS_ORIGINS',
-    default: '',
-    applies: 'restart',
-    description:
-      'Comma-separated loopback browser origins (http://localhost:PORT). Empty = loopback only.',
-    validate: loopbackOrigins,
+    normalize: () => '127.0.0.1',
   },
   {
     key: 'AGENTS_OBSERVE_LOG_LEVEL',
@@ -94,6 +129,7 @@ export const SETTABLE_VARS = [
     applies: 'next-event',
     description: `CLI + server log level (${LOG_LEVELS.join(', ')}). Server picks it up on restart.`,
     validate: oneOf(LOG_LEVELS),
+    normalize: lowerCase,
   },
   {
     key: 'AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS',
@@ -106,8 +142,9 @@ export const SETTABLE_VARS = [
     key: 'AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS',
     default: 'all',
     applies: 'next-event',
-    description: 'Comma-separated server callbacks the CLI may run locally (all = every one).',
-    validate: () => null,
+    description: `Server callbacks the CLI may run locally: all, none, or a list (${ALL_CALLBACK_HANDLERS.join(', ')}).`,
+    validate: callbackList,
+    normalize: (v) => (isAllOrNone(v) ? v.toLowerCase() : v),
   },
   {
     key: 'AGENTS_OBSERVE_MAX_IMAGE_DATA_CHARS',
@@ -115,29 +152,24 @@ export const SETTABLE_VARS = [
     applies: 'next-event',
     description: 'Base64 image size above which tool_response images are redacted. 0 disables.',
     validate: intRange(0, 1_000_000_000),
+    normalize: canonicalInt,
   },
   {
     key: 'AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT',
     default: '30000',
     applies: 'next-event',
     description: 'Ms SessionStart waits for the server to become healthy after auto-starting it.',
-    validate: intRange(0, 600_000),
+    validate: intRange(0, 30_000),
+    normalize: canonicalInt,
   },
   {
     key: 'AGENTS_OBSERVE_API_BASE_URL',
     default: '',
     applies: 'next-event',
     description:
-      'Send events to a remote server instead of the local one (e.g. http://host:4981/api).',
-    validate: (v) => {
-      if (v === '') return null
-      try {
-        const u = new URL(v)
-        return u.protocol === 'http:' || u.protocol === 'https:' ? null : 'must be an http(s) URL'
-      } catch {
-        return 'must be a URL'
-      }
-    },
+      'Local server API URL (e.g. http://127.0.0.1:4981/api). Loopback only here; a remote server needs the env var.',
+    validate: loopbackApiUrl,
+    normalize: canonicalApiUrl,
   },
   {
     key: 'AGENTS_OBSERVE_TRANSCRIPT_STATS',
@@ -145,20 +177,7 @@ export const SETTABLE_VARS = [
     applies: 'restart',
     description: 'Parse transcripts for token / cost stats (1) or disable it (0).',
     validate: oneOf(['0', '1']),
-  },
-  {
-    key: 'AGENTS_OBSERVE_RUNTIME',
-    default: 'docker',
-    applies: 'restart',
-    description: 'Run the server in docker or as a local node process.',
-    validate: oneOf(['docker', 'local']),
-  },
-  {
-    key: 'AGENTS_OBSERVE_DOCKER_IMAGE',
-    default: '',
-    applies: 'restart',
-    description: 'Override the server image tag. Empty = the image matching this version.',
-    validate: () => null,
+    normalize: lowerCase,
   },
   {
     key: 'AGENTS_OBSERVE_SELINUX_RELABEL',
@@ -166,6 +185,7 @@ export const SETTABLE_VARS = [
     applies: 'restart',
     description: 'SELinux relabel for docker bind mounts: auto, on, or off.',
     validate: oneOf(['auto', 'on', 'off']),
+    normalize: lowerCase,
   },
 ]
 
@@ -185,28 +205,66 @@ export function getSettableVar(key) {
   return BY_KEY.get(normalizeKey(key)) ?? null
 }
 
+/** Error for a key that is not in SETTABLE_VARS. */
+function notSettableError(rawKey) {
+  const key = normalizeKey(rawKey)
+  return ENV_ONLY_VARS.has(key) ? `${key} ${ENV_ONLY_REASON}.` : `Unknown setting: ${rawKey}`
+}
+
+/** Trim, validate and canonicalize. Returns { value } or { error }. */
+function parseValue(def, raw) {
+  const v = raw.trim()
+  const error = def.validate(v)
+  if (error) return { error }
+  return { value: def.normalize ? def.normalize(v) : v }
+}
+
 /**
- * Read the config file. Missing or malformed files read as {} — a broken
- * config must never stop hooks from delivering events. Only string values
- * for known keys that pass their validator are returned.
+ * Load the config file. Never throws. Returns:
+ *   values  — valid settings, trimmed and canonical
+ *   ignored — [{ key, reason }] for entries that were skipped (never the value)
+ *   error   — why the file as a whole is unusable, or null (a missing file is fine)
  */
-export function readConfigFile(path) {
+export function loadConfigFile(path) {
+  const result = { values: {}, ignored: [], error: null }
   let parsed
   try {
+    // stat first: opening a FIFO would block every hook.
+    const stat = statSync(path)
+    if (!stat.isFile()) return { ...result, error: 'is not a regular file' }
+    if (stat.size >= MAX_CONFIG_FILE_BYTES) return { ...result, error: 'is too large' }
     parsed = JSON.parse(readFileSync(path, 'utf8'))
-  } catch {
-    return {}
+  } catch (err) {
+    if (err.code === 'ENOENT') return result
+    return { ...result, error: err.code ? `cannot be read (${err.code})` : 'is not valid JSON' }
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-  const out = {}
-  for (const [k, v] of Object.entries(parsed)) {
-    // A hand-edited value that fails its validator is ignored, so the file can never
-    // widen exposure (bind, CORS) however it got there.
-    if (BY_KEY.has(k) && typeof v === 'string' && BY_KEY.get(k).validate(v.trim()) === null) {
-      out[k] = v
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ...result, error: 'is not a JSON object' }
+  }
+  // A hand-edited value that fails its validator is ignored, so the file can never
+  // widen exposure (bind, API URL) however it got there.
+  for (const [key, raw] of Object.entries(parsed)) {
+    const def = BY_KEY.get(key)
+    if (!def) {
+      const reason = ENV_ONLY_VARS.has(key) ? ENV_ONLY_REASON : 'is not a known setting'
+      result.ignored.push({ key, reason })
+    } else if (typeof raw !== 'string') {
+      result.ignored.push({ key, reason: 'must be a JSON string' })
+    } else {
+      const { value, error } = parseValue(def, raw)
+      if (error) result.ignored.push({ key, reason: error })
+      else result.values[key] = value
     }
   }
-  return out
+  return result
+}
+
+/**
+ * Usable settings only. Missing or malformed files read as {} — a broken
+ * config must never stop hooks from delivering events.
+ */
+export function readConfigFile(path) {
+  return loadConfigFile(path).values
 }
 
 /** Atomic write (tmp + rename) so a concurrent hook never reads half a file. */
@@ -218,29 +276,36 @@ export function writeConfigFile(path, values) {
   renameSync(tmp, path)
 }
 
+const unusableFileError = (path, error) =>
+  `Config file ${path} ${error}. Fix or delete it first; it was not changed.`
+
 /**
  * Validate and persist one setting. Returns { ok, key, value, error? }.
+ * `dropped` lists other ignored entries that the rewrite removed from the file.
  */
 export function setConfigValue(path, rawKey, value) {
   const def = getSettableVar(rawKey)
-  if (!def) return { ok: false, error: `Unknown setting: ${rawKey}` }
-  const v = String(value ?? '').trim()
-  const err = def.validate(v)
-  if (err) return { ok: false, key: def.key, error: `${def.key} ${err}` }
-  const values = readConfigFile(path)
-  values[def.key] = v
+  if (!def) return { ok: false, error: notSettableError(rawKey) }
+  const parsed = parseValue(def, String(value ?? ''))
+  if (parsed.error) return { ok: false, key: def.key, error: `${def.key} ${parsed.error}` }
+  const { values, ignored, error } = loadConfigFile(path)
+  if (error) return { ok: false, key: def.key, error: unusableFileError(path, error) }
+  values[def.key] = parsed.value
   writeConfigFile(path, values)
-  return { ok: true, key: def.key, value: v, applies: def.applies }
+  const dropped = ignored.map((i) => i.key).filter((k) => k !== def.key)
+  return { ok: true, key: def.key, value: parsed.value, applies: def.applies, dropped }
 }
 
 export function unsetConfigValue(path, rawKey) {
   const def = getSettableVar(rawKey)
-  if (!def) return { ok: false, error: `Unknown setting: ${rawKey}` }
-  const values = readConfigFile(path)
-  const existed = def.key in values
+  if (!def) return { ok: false, error: notSettableError(rawKey) }
+  const { values, ignored, error } = loadConfigFile(path)
+  if (error) return { ok: false, key: def.key, error: unusableFileError(path, error) }
+  const existed = def.key in values || ignored.some((i) => i.key === def.key)
   delete values[def.key]
   writeConfigFile(path, values)
-  return { ok: true, key: def.key, existed, applies: def.applies }
+  const dropped = ignored.map((i) => i.key).filter((k) => k !== def.key)
+  return { ok: true, key: def.key, existed, applies: def.applies, dropped }
 }
 
 /**
@@ -272,6 +337,12 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
 
   const show = (v) => (v === '' ? '""' : v)
 
+  // Unknown keys are arbitrary text: quote and cap them before printing.
+  const showKey = (k) => (/^\w{1,80}$/.test(k) ? k : JSON.stringify(k.slice(0, 80)))
+  const reportDropped = (dropped) => {
+    if (dropped.length) out(`Removed ignored entries: ${dropped.map(showKey).join(', ')}`)
+  }
+
   switch (sub) {
     case 'path':
       out(path)
@@ -292,6 +363,16 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
         out(`${row.key}=${show(row.value)}${tag}`)
         out(`    ${row.description}`)
       }
+      const { ignored, error } = loadConfigFile(path)
+      if (error) {
+        out('')
+        out(`Warning: the config file ${error}, so all of it is ignored.`)
+      }
+      if (ignored.length) {
+        out('')
+        out('Ignored entries in the config file:')
+        for (const { key: k, reason } of ignored) out(`  ${showKey(k)}: ${reason}`)
+      }
       return 0
     }
 
@@ -302,7 +383,7 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
       }
       const def = getSettableVar(key)
       if (!def) {
-        out(`Unknown setting: ${key}`)
+        out(notSettableError(key))
         return 1
       }
       const row = describeConfig(path, envOverrides).find((r) => r.key === def.key)
@@ -329,6 +410,7 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
         return 1
       }
       out(`Set ${result.key}=${show(result.value)}`)
+      reportDropped(result.dropped)
       if (envOverrides[result.key] !== undefined) {
         out(`Note: ${result.key} is also set in the environment, which takes precedence.`)
       }
@@ -347,6 +429,7 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
         return 1
       }
       out(result.existed ? `Unset ${result.key}` : `${result.key} was not set`)
+      reportDropped(result.dropped)
       if (result.existed) out(appliesNote(result.applies))
       return 0
     }

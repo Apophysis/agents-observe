@@ -377,6 +377,68 @@ describe('config', () => {
 
   // --- hasCustomApiUrl ---
 
+  it('never throws on a bad API URL or port, and warns once without the value', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      for (const bad of ['http://user:fakepw@:bad', 'localhost:4981', 'nonsense']) {
+        process.env.AGENTS_OBSERVE_API_BASE_URL = bad
+        const cfg = await loadConfig()
+        expect(cfg.apiBaseUrl).toBe('http://127.0.0.1:4981/api')
+        expect(cfg.baseOrigin).toBe('http://127.0.0.1:4981')
+        expect(cfg.hasCustomApiUrl).toBe(false)
+      }
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).not.toContain('fakepw')
+      delete process.env.AGENTS_OBSERVE_API_BASE_URL
+      process.env.AGENTS_OBSERVE_SERVER_PORT = '49 81'
+      expect((await loadConfig()).apiBaseUrl).toBe('http://127.0.0.1:4981/api')
+      expect(warn).toHaveBeenCalledTimes(2)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('trims padded env values', async () => {
+    process.env.AGENTS_OBSERVE_SERVER_PORT = '4982 '
+    expect((await loadConfig()).apiBaseUrl).toBe('http://127.0.0.1:4982/api')
+    process.env.AGENTS_OBSERVE_API_BASE_URL = ' http://remote:9000/api '
+    expect((await loadConfig()).apiBaseUrl).toBe('http://remote:9000/api')
+  })
+
+  // --- Port file ---
+
+  it('discovers an auto-assigned port from the port file', async () => {
+    writeFileSync(join(tmpHome, 'server-port'), '55123\n')
+    const cfg = await loadConfig({ localDataRootDir: tmpHome })
+    expect(cfg.apiBaseUrl).toBe('http://127.0.0.1:55123/api')
+    expect(cfg.baseOrigin).toBe('http://127.0.0.1:55123')
+    // The preferred port and local-server handling are unchanged.
+    expect(cfg.serverPort).toBe('4981')
+    expect(cfg.hasCustomApiUrl).toBe(false)
+  })
+
+  it('uses serverPort when there is no port file', async () => {
+    process.env.AGENTS_OBSERVE_SERVER_PORT = '4990'
+    const cfg = await loadConfig({ localDataRootDir: tmpHome })
+    expect(cfg.apiBaseUrl).toBe('http://127.0.0.1:4990/api')
+  })
+
+  it('prefers an explicit API URL over the port file', async () => {
+    writeFileSync(join(tmpHome, 'server-port'), '55123')
+    process.env.AGENTS_OBSERVE_API_BASE_URL = 'http://remote:9000/api'
+    const cfg = await loadConfig({ localDataRootDir: tmpHome })
+    expect(cfg.apiBaseUrl).toBe('http://remote:9000/api')
+  })
+
+  it('ignores a port file that is not a plain port number', async () => {
+    process.env.AGENTS_OBSERVE_SERVER_PORT = '4990'
+    for (const bad of ['4981@evil.example', '0', '70000', 'abc']) {
+      writeFileSync(join(tmpHome, 'server-port'), bad)
+      const cfg = await loadConfig({ localDataRootDir: tmpHome })
+      expect(cfg.apiBaseUrl).toBe('http://127.0.0.1:4990/api')
+    }
+  })
+
   it('sets hasCustomApiUrl false when using default', async () => {
     const cfg = await loadConfig()
     expect(cfg.hasCustomApiUrl).toBe(false)

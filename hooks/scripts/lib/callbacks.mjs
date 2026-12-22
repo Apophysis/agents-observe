@@ -30,6 +30,12 @@ const callbackHandlers = {
 }
 
 /**
+ * The path is appended to the server origin, so it must start with exactly one
+ * slash: `@evil.example/x` would otherwise turn the origin into userinfo.
+ */
+const isCallbackPath = (path) => typeof path === 'string' && /^\/(?![/\\])/.test(path)
+
+/**
  * Handle callback requests from server
  *
  * @param {Array} requests
@@ -66,9 +72,15 @@ export async function handleCallbackRequests(requests, { config, log }) {
       continue
     }
 
+    if (req.callback && !isCallbackPath(req.callback)) {
+      log.warn(`Blocked callback ${reqName}: callback must be a path starting with a single /`)
+      continue
+    }
+
     const result = handler(req.args || {}, { config, log })
 
-    log.debug(`Callback ${reqName} result: ${JSON.stringify(result)}`)
+    // Field names only: the title is taken from the user's prompt.
+    log.debug(`Callback ${reqName} result: ${result ? Object.keys(result).join(', ') : 'none'}`)
 
     if (result && req.callback) {
       // Mirror the request's agentClass + cwd into the response so the

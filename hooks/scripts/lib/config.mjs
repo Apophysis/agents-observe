@@ -25,6 +25,38 @@ function warnOnce(msg) {
   console.warn(msg)
 }
 
+const DEFAULT_SERVER_PORT = '4981'
+
+const isPort = (v) => /^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535
+
+const isHttpUrl = (v) => {
+  try {
+    return ['http:', 'https:'].includes(new URL(v).protocol)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Resolve the API URL hooks post to. Runs at module load in every hook, so a
+ * bad value must never throw: warn once (without the value, it may hold
+ * credentials) and fall back to the local server.
+ */
+function resolveApiBaseUrl({ customUrl, savedPort, serverPort }) {
+  if (customUrl) {
+    if (isHttpUrl(customUrl)) return { apiBaseUrl: customUrl, isCustom: true }
+    warnOnce('AGENTS_OBSERVE_API_BASE_URL is not a valid http(s) URL, using the local server')
+  }
+  // The port file is only trusted as a plain port number: anything else could
+  // change the host of the URL built below.
+  let port = savedPort && isPort(savedPort) ? savedPort : serverPort
+  if (!isPort(port)) {
+    warnOnce(`AGENTS_OBSERVE_SERVER_PORT is not a valid port, using ${DEFAULT_SERVER_PORT}`)
+    port = DEFAULT_SERVER_PORT
+  }
+  return { apiBaseUrl: `http://127.0.0.1:${port}/api`, isCustom: false }
+}
+
 /** True if path is set and is a regular file; warns once otherwise (when set). */
 function isRegularFile(path) {
   if (!path) return false
@@ -130,12 +162,17 @@ export function getConfig(overrides = {}) {
   const dataDir = join(localDataRootDir, 'data')
 
   const serverPortFile = join(localDataRootDir, serverPortFileName)
-  const serverPort = overrides.serverPort || env.AGENTS_OBSERVE_SERVER_PORT || '4981'
-  const savedPort = readServerPortFile(serverPortFile)
-  const customApiBaseUrl = overrides.baseUrl || env.AGENTS_OBSERVE_API_BASE_URL || null
-  const apiBaseUrl =
-    customApiBaseUrl ||
-    (savedPort ? `http://127.0.0.1:${savedPort}/api` : `http://127.0.0.1:${serverPort}/api`)
+  const serverPort =
+    String(overrides.serverPort || env.AGENTS_OBSERVE_SERVER_PORT || '').trim() ||
+    DEFAULT_SERVER_PORT
+  // Port the server actually got, which differs from serverPort when that one
+  // was taken and docker auto-assigned another. Removed when the server is stopped.
+  const savedPort = readServerPortFile({ serverPortFile })
+  const { apiBaseUrl, isCustom: hasCustomApiUrl } = resolveApiBaseUrl({
+    customUrl: (overrides.baseUrl || env.AGENTS_OBSERVE_API_BASE_URL || '').trim(),
+    savedPort,
+    serverPort,
+  })
   const baseOrigin = new URL(apiBaseUrl).origin
   const version = readVersionFile(tmpConfig)
   const dockerImage =
@@ -235,7 +272,7 @@ export function getConfig(overrides = {}) {
      */
     corsOrigins: overrides.corsOrigins || env.AGENTS_OBSERVE_CORS_ORIGINS || '',
     apiBaseUrl,
-    hasCustomApiUrl: !!customApiBaseUrl,
+    hasCustomApiUrl,
     baseOrigin,
     localDataRootDir,
     /**

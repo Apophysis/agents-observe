@@ -90,6 +90,14 @@ function readStdin() {
 }
 
 /**
+ * Payloads are only redacted in the server, so their text must never reach a
+ * log file. That includes JSON.parse errors, which quote the input.
+ */
+function parseFailureMessage(input) {
+  return `Failed to parse hook payload: invalid JSON (length=${input.trim().length})`
+}
+
+/**
  * Parse stdin JSON, build envelope, POST to server synchronously.
  * Returns { result, envelope } — does NOT use fireAndForget.
  */
@@ -100,8 +108,8 @@ async function sendHookSync(config, log) {
   let hookPayload
   try {
     hookPayload = JSON.parse(input)
-  } catch (err) {
-    log.warn(`Failed to parse hook payload: ${err.message}`)
+  } catch {
+    log.warn(parseFailureMessage(input))
     return { result: null, envelope: null }
   }
 
@@ -149,14 +157,14 @@ export function hookCommand(config, log) {
     let hookPayload
     try {
       hookPayload = JSON.parse(input)
-    } catch (err) {
-      log.warn(`Failed to parse hook payload: ${err.message}`)
+    } catch {
+      log.warn(parseFailureMessage(input))
       return
     }
 
     const { envelope, hookEvent, toolName } = dispatchHookEvent(config, log, hookPayload)
     log.debug(`Hook event: ${hookEvent}${toolName ? ` tool=${toolName}` : ''}`)
-    log.trace(`Hook payload: ${input.trim().slice(0, 500)}`)
+    log.trace(`Hook payload: event=${hookEvent} length=${input.trim().length}`)
 
     postJson(`${config.apiBaseUrl}/events`, envelope, {
       fireAndForget: config.allowedCallbacks.size === 0,
@@ -244,7 +252,8 @@ export async function hookAutostartCommand(config, log) {
     while (Date.now() < deadline) {
       const h = await getJson(`${config.apiBaseUrl}/health`, { log: null })
       if (h.status === 200 && h.body?.ok) {
-        actualPort = config.serverPort
+        // The port that answered, which is not serverPort when it was auto-assigned.
+        actualPort = new URL(config.apiBaseUrl).port || config.serverPort
         break
       }
       if (startFinished) {

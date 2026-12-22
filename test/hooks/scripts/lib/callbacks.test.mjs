@@ -1,6 +1,6 @@
 // test/callbacks.test.mjs
 import { describe, it, expect, vi } from 'vitest'
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
@@ -208,5 +208,52 @@ describe('getSessionInfo callback dispatch', () => {
     expect(posted).toBe(0)
     expect(log.debug).toHaveBeenCalledWith(expect.stringContaining('no agent handler'))
     server.close()
+  })
+})
+
+describe('callback path guard', () => {
+  async function run(callback) {
+    const dir = mkdtempSync(join(tmpdir(), 'callbacks-guard-'))
+    const received = []
+    const { server, baseOrigin } = await startTestServer((req, res) => {
+      received.push(req.url)
+      res.end('{}')
+    })
+    const log = makeLog()
+    try {
+      const transcriptPath = join(dir, 'transcript.jsonl')
+      const secret = ['fake', 'secret', Date.now()].join('-')
+      const entry = { type: 'user', slug: 's', message: { role: 'user', content: secret } }
+      writeFileSync(transcriptPath, JSON.stringify(entry) + '\n')
+      await handleCallbackRequests(
+        [{ name: 'getSessionInfo', callback, args: { transcriptPath, agentClass: 'claude-code' } }],
+        { config: { allowedCallbacks: new Set(ALL_CALLBACK_HANDLERS), baseOrigin }, log },
+      )
+      return { received, log, secret }
+    } finally {
+      server.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it.each(['@evil.example/x', '.evil.example/x', '//evil.example/x', '/\\evil.example', 'x', {}])(
+    'refuses callback %j',
+    async (callback) => {
+      const { received, log } = await run(callback)
+      expect(received).toEqual([])
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('single /'))
+      expect(log.debug).not.toHaveBeenCalledWith(expect.stringContaining('Posting callback'))
+    },
+  )
+
+  it('posts to a normal path and logs result fields, not prompt text', async () => {
+    const { received, log, secret } = await run('/api/callbacks/session-info/s1')
+    expect(received).toEqual(['/api/callbacks/session-info/s1'])
+    const resultLines = log.debug.mock.calls
+      .map(([m]) => m)
+      .filter((m) => m.startsWith('Callback getSessionInfo result'))
+    expect(resultLines).toHaveLength(1)
+    expect(resultLines[0]).toContain('title')
+    expect(resultLines[0]).not.toContain(secret)
   })
 })

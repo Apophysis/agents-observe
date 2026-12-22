@@ -119,7 +119,9 @@ export function getSessionInfo(args, { log }) {
   if (slug === null && branch === null && title === null) {
     log.debug(`claude-code.getSessionInfo: no slug, gitBranch or prompt in ${transcriptPath}`)
   } else {
-    log.debug(`claude-code.getSessionInfo: slug=${slug} branch=${branch} title=${title}`)
+    log.debug(
+      `claude-code.getSessionInfo: slug=${slug} branch=${branch} hasTitle=${title !== null}`,
+    )
   }
 
   return {

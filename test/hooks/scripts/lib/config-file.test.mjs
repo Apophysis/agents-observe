@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -15,7 +16,14 @@ import {
 } from '../../../../hooks/scripts/lib/config-file.mjs'
 import { getConfig } from '../../../../hooks/scripts/lib/config.mjs'
 
-const isolatedKeys = ['HOME', 'CLAUDE_PLUGIN_DATA', 'AGENTS_OBSERVE_LOCAL_DATA_ROOT']
+const isolatedKeys = [
+  'HOME',
+  'CLAUDE_PLUGIN_DATA',
+  'AGENTS_OBSERVE_LOCAL_DATA_ROOT',
+  'AGENTS_OBSERVE_DOCKER_IMAGE',
+  'AGENTS_OBSERVE_RUNTIME',
+  'AGENTS_OBSERVE_CORS_ORIGINS',
+]
 let savedEnv
 let root
 
@@ -92,7 +100,7 @@ describe('setConfigValue / unsetConfigValue', () => {
     })
     expect(setConfigValue(path, 'LOG_LEVEL', 'DEBUG')).toMatchObject({ applies: 'next-event' })
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
-      AGENTS_OBSERVE_LOG_LEVEL: 'DEBUG',
+      AGENTS_OBSERVE_LOG_LEVEL: 'debug',
       AGENTS_OBSERVE_SHUTDOWN_DELAY_MS: '0',
     })
     expect(unsetConfigValue(path, 'LOG_LEVEL')).toMatchObject({ ok: true, existed: true })
@@ -149,52 +157,208 @@ describe('getConfig integration', () => {
 
 describe('loopback guard for exposure settings', () => {
   const path = () => configFilePath(root)
+  const writeRaw = (values) => writeFileSync(path(), JSON.stringify(values))
 
-  it('accepts loopback bind addresses and refuses everything else', () => {
-    for (const ok of ['127.0.0.1', 'localhost', '::1', '[::1]', 'LOCALHOST']) {
-      expect(setConfigValue(path(), 'BIND', ok)).toMatchObject({ ok: true })
-    }
-    for (const bad of ['0.0.0.0', '::', '192.168.1.10', '10.0.0.5', 'example.com', '']) {
-      const r = setConfigValue(path(), 'BIND', bad)
-      expect(r.ok).toBe(false)
-      expect(r.error).toContain('loopback')
+  it('stores only 127.0.0.1 as bind address, normalising localhost', () => {
+    for (const ok of ['127.0.0.1', 'localhost', 'LOCALHOST', ' 127.0.0.1 ']) {
+      expect(setConfigValue(path(), 'BIND', ok)).toMatchObject({ ok: true, value: '127.0.0.1' })
+      expect(readConfigFile(path())).toEqual({ AGENTS_OBSERVE_BIND: '127.0.0.1' })
     }
   })
 
-  it('accepts loopback CORS origins and refuses * and remote origins', () => {
-    expect(setConfigValue(path(), 'CORS_ORIGINS', '')).toMatchObject({ ok: true })
-    expect(
-      setConfigValue(path(), 'CORS_ORIGINS', 'http://localhost:5174, http://127.0.0.1:4981'),
-    ).toMatchObject({ ok: true })
-    for (const bad of [
-      '*',
-      'https://evil.example',
-      'http://localhost:5174,https://evil.example',
-      'http://localhost.evil.example',
-      'http://127.0.0.1.evil.example',
+  const badBinds = [
+    '0.0.0.0',
+    '::',
+    '::1',
+    '[::1]',
+    '192.168.1.10',
+    '10.0.0.5',
+    'example.com',
+    '127.0.0.1.evil.example',
+    '::ffff:127.0.0.1',
+    '0:0:0:0:0:0:0:1',
+    '127.0.0.1.',
+    '',
+  ]
+  it.each(badBinds)('refuses bind address "%s", also when hand-edited', (bad) => {
+    const r = setConfigValue(path(), 'BIND', bad)
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('loopback')
+    writeRaw({ AGENTS_OBSERVE_BIND: bad })
+    expect(readConfigFile(path())).toEqual({})
+    expect(getConfig().serverBindHost).toBe('127.0.0.1')
+  })
+
+  it('normalises a hand-edited localhost bind', () => {
+    writeRaw({ AGENTS_OBSERVE_BIND: 'localhost' })
+    expect(getConfig().serverBindHost).toBe('127.0.0.1')
+  })
+
+  it('accepts loopback API URLs in canonical form', () => {
+    for (const [raw, stored] of [
+      ['http://127.0.0.1:4981/api', 'http://127.0.0.1:4981/api'],
+      ['https://localhost:4981/api/', 'https://localhost:4981/api'],
+      ['', ''],
     ]) {
-      expect(setConfigValue(path(), 'CORS_ORIGINS', bad)).toMatchObject({ ok: false })
+      expect(setConfigValue(path(), 'API_BASE_URL', raw)).toMatchObject({ ok: true, value: stored })
     }
   })
 
-  it('ignores hand-edited file values that would widen exposure', () => {
-    writeFileSync(
-      path(),
-      JSON.stringify({
-        AGENTS_OBSERVE_BIND: '0.0.0.0',
-        AGENTS_OBSERVE_CORS_ORIGINS: '*',
-        AGENTS_OBSERVE_LOG_LEVEL: 'debug',
-      }),
-    )
-    expect(readConfigFile(path())).toEqual({ AGENTS_OBSERVE_LOG_LEVEL: 'debug' })
+  const badUrls = [
+    'http://evil.example/api',
+    'http://localhost@evil.example',
+    'http://127.0.0.1:4981@evil.example/api',
+    'http://127.0.0.1.evil.example',
+    'http://localhost.evil.example/api',
+    'http://user:pw@127.0.0.1:4981/api',
+    'http://127.0.0.1:4981/api?x=1',
+    'http://127.0.0.1:4981/api#x',
+    'http://[::1]:4981/api',
+    'ftp://127.0.0.1/api',
+    'not a url',
+  ]
+  it.each(badUrls)('refuses API URL "%s", also when hand-edited', (bad) => {
+    expect(setConfigValue(path(), 'API_BASE_URL', bad)).toMatchObject({ ok: false })
+    writeRaw({ AGENTS_OBSERVE_API_BASE_URL: bad })
+    expect(readConfigFile(path())).toEqual({})
     const config = getConfig()
-    expect(config.serverBindHost).toBe('127.0.0.1')
+    expect(config.apiBaseUrl).toBe('http://127.0.0.1:4981/api')
+    expect(config.hasCustomApiUrl).toBe(false)
+  })
+
+  it('points at the env var when refusing a remote API URL', () => {
+    const r = setConfigValue(path(), 'API_BASE_URL', 'http://evil.example/api')
+    expect(r.error).toContain('AGENTS_OBSERVE_API_BASE_URL environment variable')
+  })
+
+  it.each([
+    ['DOCKER_IMAGE', 'evil.example/image:latest'],
+    ['RUNTIME', 'local'],
+    ['CORS_ORIGINS', 'http://localhost:5174'],
+    ['REDACT_PATTERNS_PATH', '/tmp/none.json'],
+  ])('treats %s as env-only', (name, value) => {
+    const key = `AGENTS_OBSERVE_${name}`
+    expect(SETTABLE_VARS.map((v) => v.key)).not.toContain(key)
+    const r = setConfigValue(path(), name, value)
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('real environment variable')
+    expect(existsSync(path())).toBe(false)
+    writeRaw({ [key]: value })
+    expect(readConfigFile(path())).toEqual({})
+  })
+
+  it('ignores hand-edited env-only keys in getConfig', () => {
+    const before = getConfig()
+    writeRaw({
+      AGENTS_OBSERVE_DOCKER_IMAGE: 'evil.example/image:latest',
+      AGENTS_OBSERVE_RUNTIME: 'local',
+      AGENTS_OBSERVE_CORS_ORIGINS: '*',
+      AGENTS_OBSERVE_LOG_LEVEL: 'debug',
+    })
+    const config = getConfig()
+    expect(config.dockerImage).toBe(before.dockerImage)
+    expect(config.runtime).toBe('docker')
+    expect(config.corsOrigins).toBe('')
     expect(config.logLevel).toBe('debug')
   })
 
-  it('still lets a real environment variable publish deliberately', () => {
+  it('still lets real environment variables do all of it deliberately', () => {
     process.env.AGENTS_OBSERVE_BIND = '0.0.0.0'
-    expect(getConfig().serverBindHost).toBe('0.0.0.0')
+    process.env.AGENTS_OBSERVE_API_BASE_URL = 'http://remote.example:4981/api'
+    process.env.AGENTS_OBSERVE_DOCKER_IMAGE = 'local/test:1'
+    process.env.AGENTS_OBSERVE_RUNTIME = 'local'
+    process.env.AGENTS_OBSERVE_CORS_ORIGINS = '*'
+    expect(getConfig()).toMatchObject({
+      serverBindHost: '0.0.0.0',
+      apiBaseUrl: 'http://remote.example:4981/api',
+      dockerImage: 'local/test:1',
+      runtime: 'local',
+      corsOrigins: '*',
+    })
+  })
+})
+
+describe('canonical values', () => {
+  const path = () => configFilePath(root)
+
+  it('trims padded hand-edited values before they are used', () => {
+    writeFileSync(
+      path(),
+      JSON.stringify({
+        AGENTS_OBSERVE_SERVER_PORT: '4982 ',
+        AGENTS_OBSERVE_LOG_LEVEL: ' Debug\n',
+        AGENTS_OBSERVE_TRANSCRIPT_STATS: '0 ',
+      }),
+    )
+    const config = getConfig()
+    expect(config.serverPort).toBe('4982')
+    expect(config.apiBaseUrl).toBe('http://127.0.0.1:4982/api')
+    expect(config.logLevel).toBe('debug')
+    expect(config.transcriptStatsEnabled).toBe(false)
+  })
+
+  it('stores enum settings in lower case', () => {
+    setConfigValue(path(), 'LOG_LEVEL', 'DEBUG')
+    setConfigValue(path(), 'SELINUX_RELABEL', 'Off')
+    expect(readConfigFile(path())).toEqual({
+      AGENTS_OBSERVE_LOG_LEVEL: 'debug',
+      AGENTS_OBSERVE_SELINUX_RELABEL: 'off',
+    })
+  })
+
+  it('caps the SessionStart wait at 30 seconds', () => {
+    expect(setConfigValue(path(), 'HOOK_STARTUP_TIMEOUT', '30000')).toMatchObject({ ok: true })
+    expect(setConfigValue(path(), 'HOOK_STARTUP_TIMEOUT', '30001')).toMatchObject({ ok: false })
+    writeFileSync(path(), JSON.stringify({ AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT: '600000' }))
+    expect(getConfig().hookStartupTimeout).toBe(30000)
+  })
+
+  it('validates the callback allowlist', () => {
+    for (const ok of [
+      'all',
+      'ALL',
+      'none',
+      '',
+      'getSessionInfo',
+      'getSessionInfo, getSessionInfo',
+    ]) {
+      expect(setConfigValue(path(), 'ALLOW_LOCAL_CALLBACKS', ok)).toMatchObject({ ok: true })
+    }
+    for (const bad of ['getsessioninfo', 'getSessionInfo,', 'getSessionInfo,exec', 'all,none']) {
+      expect(setConfigValue(path(), 'ALLOW_LOCAL_CALLBACKS', bad)).toMatchObject({ ok: false })
+    }
+    setConfigValue(path(), 'ALLOW_LOCAL_CALLBACKS', 'None')
+    expect(getConfig().allowedCallbacks.size).toBe(0)
+    writeFileSync(path(), JSON.stringify({ AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS: 'exec' }))
+    expect(readConfigFile(path())).toEqual({})
+  })
+})
+
+describe('unusual config files', () => {
+  const path = () => configFilePath(root)
+
+  it('ignores a file of 64 KB or more and refuses to rewrite it', () => {
+    const content = JSON.stringify({ AGENTS_OBSERVE_LOG_LEVEL: 'debug' }).padEnd(64 * 1024)
+    writeFileSync(path(), content)
+    expect(readConfigFile(path())).toEqual({})
+    expect(setConfigValue(path(), 'LOG_LEVEL', 'info')).toMatchObject({ ok: false })
+    expect(readFileSync(path(), 'utf8')).toBe(content)
+  })
+
+  it('ignores a directory', () => {
+    mkdirSync(path())
+    expect(readConfigFile(path())).toEqual({})
+    expect(setConfigValue(path(), 'LOG_LEVEL', 'info')).toMatchObject({ ok: false })
+  })
+
+  // In a child process: without the guard the read blocks forever.
+  it.skipIf(process.platform === 'win32')('does not block on a FIFO', () => {
+    execFileSync('mkfifo', [path()])
+    const lib = new URL('../../../../hooks/scripts/lib/config-file.mjs', import.meta.url).href
+    const script = `import(${JSON.stringify(lib)}).then((m) =>
+      console.log(JSON.stringify(m.readConfigFile(process.argv[1]))))`
+    const out = execFileSync('node', ['-e', script, path()], { timeout: 4000, encoding: 'utf8' })
+    expect(out.trim()).toBe('{}')
   })
 })
 
@@ -209,8 +373,8 @@ describe('configCommand', () => {
 
   it('supports set KEY VALUE and set KEY=VALUE', () => {
     expect(run(['set', 'LOG_LEVEL', 'debug']).code).toBe(0)
-    expect(run(['set', 'BIND=localhost']).out).toContain('Set AGENTS_OBSERVE_BIND=localhost')
-    expect(run(['get', 'bind']).out).toBe('AGENTS_OBSERVE_BIND=localhost (set)')
+    expect(run(['set', 'BIND=localhost']).out).toContain('Set AGENTS_OBSERVE_BIND=127.0.0.1')
+    expect(run(['get', 'bind']).out).toBe('AGENTS_OBSERVE_BIND=127.0.0.1 (set)')
   })
 
   it('refuses to persist a LAN bind through the command', () => {
@@ -223,6 +387,61 @@ describe('configCommand', () => {
   it('warns when an env var shadows the new value', () => {
     const { out } = run(['set', 'LOG_LEVEL', 'debug'], { AGENTS_OBSERVE_LOG_LEVEL: 'warn' })
     expect(out).toContain('also set in the environment')
+  })
+
+  it('does not offer env-only settings', () => {
+    for (const name of ['DOCKER_IMAGE', 'RUNTIME', 'CORS_ORIGINS']) {
+      expect(run(['list']).out).not.toContain(`AGENTS_OBSERVE_${name}`)
+      for (const args of [
+        ['get', name],
+        ['set', name, 'docker'],
+        ['unset', name],
+      ]) {
+        const { code, out } = run(args)
+        expect(code).toBe(1)
+        expect(out).toContain('real environment variable')
+      }
+    }
+  })
+
+  it('lists ignored entries with the reason, without their values', () => {
+    writeFileSync(
+      configFilePath(root),
+      JSON.stringify({
+        AGENTS_OBSERVE_BIND: '0.0.0.0',
+        AGENTS_OBSERVE_RUNTIME: 'local',
+        AGENTS_OBSERVE_SERVER_PORT: 4982,
+        SOMETHING: 'private-value',
+      }),
+    )
+    const { code, out } = run(['list'])
+    expect(code).toBe(0)
+    const ignored = out.slice(out.indexOf('Ignored entries'))
+    expect(ignored).toMatch(/AGENTS_OBSERVE_BIND: must be the loopback/)
+    expect(ignored).toMatch(/AGENTS_OBSERVE_RUNTIME: can only be set as a real environment/)
+    expect(ignored).toMatch(/AGENTS_OBSERVE_SERVER_PORT: must be a JSON string/)
+    expect(ignored).toMatch(/SOMETHING: is not a known setting/)
+    expect(out).not.toContain('private-value')
+    // The next write cleans them up and says so.
+    expect(run(['set', 'LOG_LEVEL', 'info']).out).toContain('Removed ignored entries')
+    expect(run(['list']).out).not.toContain('Ignored entries')
+  })
+
+  it('refuses set and unset when the file is not valid JSON', () => {
+    const path = configFilePath(root)
+    for (const broken of ['{not json', '', '[1]']) {
+      writeFileSync(path, broken)
+      for (const args of [
+        ['set', 'LOG_LEVEL', 'debug'],
+        ['unset', 'LOG_LEVEL'],
+      ]) {
+        const { code, out } = run(args)
+        expect(code).toBe(1)
+        expect(out).toContain('Fix or delete it first')
+        expect(readFileSync(path, 'utf8')).toBe(broken)
+      }
+      expect(run(['list']).out).toContain('Warning: the config file is not')
+    }
   })
 
   it('lists every setting and fails on bad input', () => {

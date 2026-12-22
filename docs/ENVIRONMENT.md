@@ -20,11 +20,11 @@ per-user behavior.
 | `AGENTS_OBSERVE_AGENT_CLASS` | `claude-code` | Which agent class the CLI dispatches through: `claude-code`, `codex`, `gemini`, or anything else (falls back to the `unknown` lib). |
 | `AGENTS_OBSERVE_PROJECT_SLUG` | *(unset)* | Override the project slug the CLI reports on each event. |
 | `AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS` | *(unset — defaults to `Notification`)* | Comma-separated hook events that trigger the notification bell. Empty string (`""`) disables bells entirely. Claude Code's `Notification` hook fires by default; Codex has no equivalent, so Codex users must opt in (e.g. set to `Stop` to fire on turn end). See [spec-configurable-notification-events.md](./plans/spec-configurable-notification-events.md). |
-| `AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS` | `all` | Comma-separated allowlist of server-initiated callbacks the CLI will execute. `all` permits every known handler. |
-| `AGENTS_OBSERVE_API_BASE_URL` | *(derived from `AGENTS_OBSERVE_SERVER_PORT`)* | Full URL of the server API (e.g. `http://remote:4981/api`). Overrides the auto-started local Docker server. |
+| `AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS` | `all` | Comma-separated allowlist of server-initiated callbacks the CLI will execute. `all` permits every known handler, `none` or empty permits none. The only handler today is `getSessionInfo`. |
+| `AGENTS_OBSERVE_API_BASE_URL` | *(derived from `AGENTS_OBSERVE_SERVER_PORT`)* | Full URL of the server API (e.g. `http://remote:4981/api`). Overrides the auto-started local Docker server. Hooks post full, unredacted events here, so a remote URL works only as a real env var; the config file accepts loopback URLs only. |
 | `AGENTS_OBSERVE_LOG_LEVEL` | `warn` | CLI log level: `error`, `warn`, `info`, `debug`, `trace`. |
 | `AGENTS_OBSERVE_LOGS_DIR` | `<data root>/logs` | Directory where the CLI writes logs. |
-| `AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT` | `30000` | Ms the `hook-autostart` command waits for the server to become healthy after starting it. |
+| `AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT` | `30000` | Ms the `hook-autostart` command waits for the server to become healthy after starting it. The config file accepts at most `30000`. |
 | `AGENTS_OBSERVE_LOCAL_DATA_ROOT` | `$CLAUDE_PLUGIN_DATA` (plugin) / `~/.agents-observe` (else) | Root directory for the SQLite DB, logs, and server-port file. The DB lives at `<root>/data/observe.db`. |
 
 ---
@@ -39,8 +39,9 @@ server directly.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `AGENTS_OBSERVE_SERVER_PORT` | `4981` | HTTP + WebSocket port the server listens on. |
-| `AGENTS_OBSERVE_BIND` | `127.0.0.1` | Host interface the server is published on. Loopback by default so the unauthenticated dashboard/WebSocket isn't exposed beyond this machine (issue #22). Set to `0.0.0.0` for LAN access. In docker it's the host side of the `-p` mapping; in local/dev it's the server's listen host. |
-| `AGENTS_OBSERVE_CORS_ORIGINS` | *(unset — loopback origins only)* | Comma-separated origin allowlist for the browser API **and the WebSocket handshake**. Unset allows only loopback origins (the client is served same-origin, so this covers normal use). `*` allows any origin (opt-in). A WebSocket request with no `Origin` header (non-browser client) is always allowed. |
+| `AGENTS_OBSERVE_BIND` | `127.0.0.1` | Host interface the server is published on. Loopback by default so the unauthenticated dashboard/WebSocket isn't exposed beyond this machine (issue #22). The config file accepts only `127.0.0.1` (`localhost` is stored as `127.0.0.1`). Publishing on the LAN is a deliberate step: set a real env var such as `AGENTS_OBSERVE_BIND=0.0.0.0` yourself. In docker it's the host side of the `-p` mapping; in local/dev it's the server's listen host. |
+| `AGENTS_OBSERVE_CORS_ORIGINS` | *(unset — loopback origins only)* | Comma-separated origin allowlist for the browser API **and the WebSocket handshake**. Unset allows only loopback origins (the client is served same-origin, so this covers normal use). Env-only: the config file cannot set it. A list replaces the loopback default, so include the dashboard's own origin; `*` allows any origin and should be avoided. A WebSocket request with no `Origin` header (non-browser client) is always allowed. |
+| `AGENTS_OBSERVE_REDACT_PATTERNS_PATH` | *(unset)* | Absolute path to an optional JSON file with extra redaction patterns. In docker it's mounted read-only. Env-only. |
 | `AGENTS_OBSERVE_BIND_HOST` | *(set by CLI)* | Internal: the actual listen host the server binds to. The CLI derives it from `AGENTS_OBSERVE_BIND` — `0.0.0.0` inside docker (the host `-p` mapping enforces the boundary), the configured bind host in local/dev. Don't set this manually. |
 | `AGENTS_OBSERVE_DB_PATH` | derived | Absolute path to the SQLite DB file. In Docker: `/data/observe.db`. Locally: computed as `<AGENTS_OBSERVE_LOCAL_DATA_ROOT>/data/observe.db`. |
 | `AGENTS_OBSERVE_STORAGE_ADAPTER` | `sqlite` | Storage backend. Only `sqlite` is supported today. |
@@ -78,10 +79,10 @@ Controls where and how the server runs.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENTS_OBSERVE_RUNTIME` | `docker` | How to run the server: `docker` (container), `local` (node subprocess), `dev` (vite dev server + local node). |
+| `AGENTS_OBSERVE_RUNTIME` | `docker` | How to run the server: `docker` (container), `local` (node subprocess), `dev` (vite dev server + local node). Env-only. |
 | `AGENTS_OBSERVE_RUNTIME_DEV` | *(set by CLI)* | Internal flag (`1` or empty) so the server knows it's running under `dev`. Don't set this manually. |
 | `AGENTS_OBSERVE_DEV_CLIENT_PORT` | `5174` | Port the Vite dev server listens on in `dev` runtime. |
-| `AGENTS_OBSERVE_DOCKER_IMAGE` | `ghcr.io/simple10/agents-observe:v<version>` | Override the Docker image tag. Useful for testing local builds. |
+| `AGENTS_OBSERVE_DOCKER_IMAGE` | `ghcr.io/simple10/agents-observe:v<version>` | Override the Docker image tag. Useful for testing local builds. Env-only. |
 | `AGENTS_OBSERVE_DOCKER_CONTAINER_NAME` | `agents-observe` | Name of the managed Docker container. |
 | `AGENTS_OBSERVE_SELINUX_RELABEL` | `auto` | Whether docker bind mounts carry the SELinux `z` relabel option so the container can access them on SELinux hosts (fixes `SQLITE_CANTOPEN` on startup — issue #20). `auto` detects SELinux via `/sys/fs/selinux` (never emitted on non-SELinux systems or Docker Desktop/Mac/Windows/WSL). Set `off` to disable (e.g. to avoid relabeling `~/.claude`/`~/.codex` transcript dirs), or `on` to force. |
 
@@ -101,9 +102,10 @@ Rarely user-set.
 ## Where to set env vars
 
 - **Local development**: `.env` in the repo root (loaded by `just dev`).
-- **Plugin installs**: `/observe config set <KEY> <VALUE>` (recommended),
-  your shell profile (`.zshrc`, `.bashrc`), or the `env` block of
-  `~/.claude/settings.json`.
+- **Plugin installs**: `/observe config set <KEY> <VALUE>` for everyday
+  settings (port, log level, auto-shutdown). For env-only keys and anything
+  that reaches beyond this machine, use your shell profile (`.zshrc`,
+  `.bashrc`) or the `env` block of `~/.claude/settings.json`.
 - **Remote / standalone server**: wherever you launch the server
   process — shell, systemd unit, Docker compose, etc.
 
@@ -119,6 +121,21 @@ settings apply on the next event; server-side settings apply after
 not `AGENTS_OBSERVE_LOCAL_DATA_ROOT` (the file lives inside it),
 `AGENTS_OBSERVE_AGENT_CLASS` (set per agent by its hook wrapper), or
 `AGENTS_OBSERVE_PROJECT_SLUG` (per project).
+
+An agent can run `/observe config set`, so the file is restricted to values
+that keep everything on this machine:
+
+- **Loopback only:** `AGENTS_OBSERVE_BIND` (`127.0.0.1`) and
+  `AGENTS_OBSERVE_API_BASE_URL` (`http(s)://127.0.0.1` or `localhost`).
+- **Env-only, ignored in the file:** `AGENTS_OBSERVE_DOCKER_IMAGE`,
+  `AGENTS_OBSERVE_RUNTIME`, `AGENTS_OBSERVE_CORS_ORIGINS`, and
+  `AGENTS_OBSERVE_REDACT_PATTERNS_PATH`.
+
+A real environment variable is the deliberate way to publish the dashboard
+or use a remote server. The same rules apply to a hand-edited file: invalid
+or env-only entries are ignored, `config list` reports them with the reason,
+and the next `set` or `unset` removes them. If the file is not valid JSON,
+`set` and `unset` refuse to touch it.
 
 ```bash
 node hooks/scripts/observe_cli.mjs config                      # list effective values
