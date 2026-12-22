@@ -432,6 +432,9 @@ esac
             PATH: `${dir}:${process.env.PATH}`,
             AGENTS_OBSERVE_LOCAL_DATA_ROOT: join(dir, 'data-root'),
             AGENTS_OBSERVE_SERVER_PORT: '1',
+            // Isolate from a developer's .env: no custom API URL, docker runtime.
+            AGENTS_OBSERVE_API_BASE_URL: '',
+            AGENTS_OBSERVE_RUNTIME: 'docker',
             AGENTS_OBSERVE_TEST_SKIP_PULL: '1',
           },
         })

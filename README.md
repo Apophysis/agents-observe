@@ -386,7 +386,7 @@ The plugin requires Docker to run the server. Make sure Docker Desktop (or the D
 
 **Port 4981 in use?**
 
-The server auto-assigns a free port if 4981 is taken. To explicitly set a port, add `AGENTS_OBSERVE_SERVER_PORT=<port>` to your environment or `.env` file.
+Docker may auto-assign a free port if 4981 is taken, but hooks keep posting to the configured port and do not discover the new one, so events would not arrive. Set a free port explicitly: add `AGENTS_OBSERVE_SERVER_PORT=<port>` to your environment or `.env` file.
 
 **Plugin not capturing events?**
 

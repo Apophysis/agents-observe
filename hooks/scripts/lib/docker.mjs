@@ -516,7 +516,8 @@ export async function startServer(config, log = console, opts = {}) {
     return failStart()
   }
 
-  // Save port for hooks to discover
+  // Marker only: resolvePluginDataDir stat-checks this file. Hooks never read its content
+  // (reading it let a stale file misroute events), so the port still comes from config.
   saveServerPortFile(config, actualPort)
 
   return await waitForHealth(config, actualPort, log)
