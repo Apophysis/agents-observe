@@ -113,7 +113,10 @@ export function getSessionInfo(args, { log }) {
   if (branch === null && repository_url === null) {
     log.debug(`codex.getSessionInfo: no git info in ${transcriptPath}`)
   } else {
-    log.debug(`codex.getSessionInfo: branch=${branch} repo=${repository_url}`)
+    // Presence only: a repository URL can carry credentials.
+    log.debug(
+      `codex.getSessionInfo: hasBranch=${branch !== null} hasRepo=${repository_url !== null}`,
+    )
   }
 
   return {

@@ -11,6 +11,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ALL_CALLBACK_HANDLERS } from './callbacks.mjs'
+import { safeUrl } from './http.mjs'
 
 export const CONFIG_FILE_NAME = 'config.json'
 
@@ -37,6 +38,7 @@ const loopbackHost = (v) =>
     : 'must be the loopback address 127.0.0.1. To publish on the LAN, set the ' +
       'AGENTS_OBSERVE_BIND environment variable yourself; the config file refuses it.'
 
+const apiPath = (u) => u.pathname.replace(/\/+$/, '') || '/api'
 const loopbackApiUrl = (v) => {
   if (v === '') return null
   let u
@@ -55,13 +57,15 @@ const loopbackApiUrl = (v) => {
   if (u.username || u.password || u.search || u.hash) {
     return 'must not contain credentials, a query string or a fragment'
   }
+  if (u.port === '0') return 'must not use port 0'
+  if (apiPath(u) !== '/api') return 'must have the path /api'
   return null
 }
 /** Store the parsed form, so what was validated is exactly what hooks request. */
 const canonicalApiUrl = (v) => {
   if (v === '') return v
   const u = new URL(v)
-  return u.origin + u.pathname.replace(/\/+$/, '')
+  return u.origin + apiPath(u)
 }
 
 const isAllOrNone = (v) => ['', 'all', 'none'].includes(v.toLowerCase())
@@ -335,7 +339,11 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
       ? 'Run `/observe restart` (or `observe_cli.mjs restart`) to apply.'
       : 'Applies to the next hook event.'
 
-  const show = (v) => (v === '' ? '""' : v)
+  // A real env var may hold credentials in the API URL; never print them.
+  const show = (v, key) => {
+    if (v === '') return '""'
+    return key === 'AGENTS_OBSERVE_API_BASE_URL' ? safeUrl(v) : v
+  }
 
   // Unknown keys are arbitrary text: quote and cap them before printing.
   const showKey = (k) => (/^\w{1,80}$/.test(k) ? k : JSON.stringify(k.slice(0, 80)))
@@ -360,7 +368,7 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
             : row.source === 'file'
               ? ' (set)'
               : ''
-        out(`${row.key}=${show(row.value)}${tag}`)
+        out(`${row.key}=${show(row.value, row.key)}${tag}`)
         out(`    ${row.description}`)
       }
       const { ignored, error } = loadConfigFile(path)
@@ -387,7 +395,7 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
         return 1
       }
       const row = describeConfig(path, envOverrides).find((r) => r.key === def.key)
-      out(`${row.key}=${show(row.value)} (${row.source === 'file' ? 'set' : row.source})`)
+      out(`${row.key}=${show(row.value, row.key)} (${row.source === 'file' ? 'set' : row.source})`)
       return 0
     }
 
@@ -409,7 +417,7 @@ export function configCommand(args, { configFile: path, envOverrides }, out = co
         out(result.error)
         return 1
       }
-      out(`Set ${result.key}=${show(result.value)}`)
+      out(`Set ${result.key}=${show(result.value, result.key)}`)
       reportDropped(result.dropped)
       if (envOverrides[result.key] !== undefined) {
         out(`Note: ${result.key} is also set in the environment, which takes precedence.`)

@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { getConfig } from './lib/config.mjs'
-import { getJson } from './lib/http.mjs'
+import { getJson, safeUrl } from './lib/http.mjs'
 import { createLogger } from './lib/logger.mjs'
 import { startServer, stopServer } from './lib/docker.mjs'
 import { removeDatabase } from './lib/fs.mjs'
@@ -92,16 +92,16 @@ switch (cliArgs.commands[0] || 'help') {
  * Get health and runtime info about the server.
  * Used by /observe and /observe status skills.
  */
-async function healthCommand(exit = true) {
+async function healthCommand(exit = true, apiBaseUrl = config.apiBaseUrl) {
   log.trace('CLI health command invoked')
-  const healthUrl = `${config.apiBaseUrl}/health`
+  const healthUrl = `${apiBaseUrl}/health`
   const result = await getJson(healthUrl, { log })
   if (result.status === 200 && result.body?.ok) {
     const b = result.body
     const isDocker = b.runtime === 'docker'
     const runtime = isDocker ? `Docker` : 'local server'
 
-    console.log(`Raw ${healthUrl} response:`)
+    console.log(`Raw ${safeUrl(healthUrl)} response:`)
     console.log(JSON.stringify(b, null, 2))
     console.log('')
     console.log('Hooks CLI (local):')
@@ -116,8 +116,8 @@ async function healthCommand(exit = true) {
     console.log('')
     console.log(`Agents Observe Server (${runtime}):`)
     console.log(`  Version: v${b.version || 'unknown'}`)
-    console.log(`  Dashboard: ${config.baseOrigin}`)
-    console.log(`  API: ${config.apiBaseUrl}`)
+    console.log(`  Dashboard: ${new URL(apiBaseUrl).origin}`)
+    console.log(`  API: ${safeUrl(apiBaseUrl)}`)
     console.log(`  Runtime: ${runtime}`)
     if (isDocker) {
       console.log(`  Container Name: ${config.containerName}`)
@@ -135,7 +135,7 @@ async function healthCommand(exit = true) {
     exit && process.exit(0)
   } else if (result.status === 0) {
     console.log(`Agents Observe server is not running.`)
-    console.log(`  Checked: ${healthUrl}`)
+    console.log(`  Checked: ${safeUrl(healthUrl)}`)
     console.log(`  Error: ${result.error || 'connection refused'}`)
     exit && process.exit(1)
   } else {
@@ -149,7 +149,11 @@ async function startCommand(msg = 'Starting server...', opts = {}) {
   log.info(msg)
   const actualPort = await startServer(config, log, opts)
   if (actualPort) {
-    await healthCommand(false)
+    // The server may have been given another port than the configured one.
+    await healthCommand(
+      false,
+      config.hasCustomApiUrl ? config.apiBaseUrl : `http://127.0.0.1:${actualPort}/api`,
+    )
     console.log(`\nServer started on port ${actualPort}`)
     console.log(`  Dashboard: http://127.0.0.1:${actualPort}`)
   } else {

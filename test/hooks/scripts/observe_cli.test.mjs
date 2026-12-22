@@ -3,7 +3,9 @@
 import { describe, it, expect } from 'vitest'
 import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 const CLI = resolve(import.meta.dirname, '../../../hooks/scripts/observe_cli.mjs')
 
@@ -377,6 +379,70 @@ describe('observe_cli', () => {
       })
       expect(code).not.toBe(0)
       expect(stdout).toContain('not running')
+    })
+  })
+
+  describe('credentials in a custom API URL', () => {
+    it('are not printed by health', async () => {
+      const mock = mockApiHandler({
+        'GET /api/health': { status: 200, body: { ok: true, id: 'agents-observe' } },
+      })
+      const { server, port } = await startMockServer(mock.handler)
+      const password = `fake-${Date.now()}`
+      const at = (p) => ({
+        AGENTS_OBSERVE_API_BASE_URL: `http://user:${password}@127.0.0.1:${p}/api`,
+        AGENTS_OBSERVE_LOG_LEVEL: 'trace',
+        AGENTS_OBSERVE_LOCAL_DATA_ROOT: dataRoot,
+      })
+      const dataRoot = mkdtempSync(join(tmpdir(), 'observe-cli-'))
+      try {
+        const up = await runCli(['health'], { env: at(port) })
+        const down = await runCli(['health'], { env: at(1) })
+        expect(up.stdout).toContain(`API: http://127.0.0.1:${port}/api`)
+        expect(down.stdout).toContain('Checked: http://127.0.0.1:1/api/health')
+        for (const r of [up, down]) expect(r.stdout + r.stderr).not.toContain(password)
+      } finally {
+        server.close()
+        rmSync(dataRoot, { recursive: true, force: true })
+      }
+    })
+  })
+
+  // Uses a stub `docker` on PATH; no real container is touched.
+  describe.skipIf(process.platform === 'win32')('restart command', () => {
+    it('checks health on the port the server actually got', async () => {
+      const mock = mockApiHandler({
+        'GET /api/health': { status: 200, body: { ok: true, id: 'agents-observe' } },
+      })
+      const { server, port } = await startMockServer(mock.handler)
+      const dir = mkdtempSync(join(tmpdir(), 'observe-cli-'))
+      const stub = `#!/bin/sh
+case "$1 $*" in
+  info*) exit 0 ;;
+  run*127.0.0.1:1:*) echo "port is already allocated" >&2; exit 1 ;;
+  run*) exit 0 ;;
+  port*) echo "127.0.0.1:${port}" ;;
+  *) exit 1 ;;
+esac
+`
+      writeFileSync(join(dir, 'docker'), stub, { mode: 0o755 })
+      try {
+        const { stdout, code } = await runCli(['restart'], {
+          env: {
+            PATH: `${dir}:${process.env.PATH}`,
+            AGENTS_OBSERVE_LOCAL_DATA_ROOT: join(dir, 'data-root'),
+            AGENTS_OBSERVE_SERVER_PORT: '1',
+            AGENTS_OBSERVE_TEST_SKIP_PULL: '1',
+          },
+        })
+        expect(code).toBe(0)
+        expect(stdout).toContain(`Server started on port ${port}`)
+        expect(stdout).toContain(`API: http://127.0.0.1:${port}/api`)
+        expect(stdout).not.toContain('not running')
+      } finally {
+        server.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
     })
   })
 })

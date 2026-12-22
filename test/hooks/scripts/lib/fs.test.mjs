@@ -8,7 +8,6 @@ import {
   validatePath,
   ensureLocalDataDirs,
   resolvePluginDataDir,
-  readServerPortFile,
   saveServerPortFile,
   removeServerPortFile,
   removeDatabase,
@@ -246,30 +245,6 @@ describe('resolvePluginDataDir', () => {
       serverPortFileName: 'server-port',
     }
     expect(resolvePluginDataDir(config)).toBe(inlineDir)
-  })
-})
-
-describe('readServerPortFile', () => {
-  it('reads port from file', () => {
-    const portFile = join(testDir, 'server-port')
-    writeFileSync(portFile, '4981')
-    expect(readServerPortFile({ serverPortFile: portFile })).toBe('4981')
-  })
-
-  it('trims whitespace from port', () => {
-    const portFile = join(testDir, 'server-port')
-    writeFileSync(portFile, '  4981\n')
-    expect(readServerPortFile({ serverPortFile: portFile })).toBe('4981')
-  })
-
-  it('returns null when file does not exist', () => {
-    expect(readServerPortFile({ serverPortFile: join(testDir, 'nonexistent') })).toBeNull()
-  })
-
-  it('returns null when file is empty', () => {
-    const portFile = join(testDir, 'server-port')
-    writeFileSync(portFile, '')
-    expect(readServerPortFile({ serverPortFile: portFile })).toBeNull()
   })
 })
 

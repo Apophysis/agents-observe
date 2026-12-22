@@ -38,7 +38,7 @@ server directly.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENTS_OBSERVE_SERVER_PORT` | `4981` | HTTP + WebSocket port the server listens on. |
+| `AGENTS_OBSERVE_SERVER_PORT` | `4981` | HTTP + WebSocket port the server listens on, and the port hooks post to. If it's taken, docker auto-assigns another, which hooks don't discover: set a free port yourself. |
 | `AGENTS_OBSERVE_BIND` | `127.0.0.1` | Host interface the server is published on. Loopback by default so the unauthenticated dashboard/WebSocket isn't exposed beyond this machine (issue #22). The config file accepts only `127.0.0.1` (`localhost` is stored as `127.0.0.1`). Publishing on the LAN is a deliberate step: set a real env var such as `AGENTS_OBSERVE_BIND=0.0.0.0` yourself. In docker it's the host side of the `-p` mapping; in local/dev it's the server's listen host. |
 | `AGENTS_OBSERVE_CORS_ORIGINS` | *(unset — loopback origins only)* | Comma-separated origin allowlist for the browser API **and the WebSocket handshake**. Unset allows only loopback origins (the client is served same-origin, so this covers normal use). Env-only: the config file cannot set it. A list replaces the loopback default, so include the dashboard's own origin; `*` allows any origin and should be avoided. A WebSocket request with no `Origin` header (non-browser client) is always allowed. |
 | `AGENTS_OBSERVE_REDACT_PATTERNS_PATH` | *(unset)* | Absolute path to an optional JSON file with extra redaction patterns. In docker it's mounted read-only. Env-only. |
@@ -126,7 +126,7 @@ An agent can run `/observe config set`, so the file is restricted to values
 that keep everything on this machine:
 
 - **Loopback only:** `AGENTS_OBSERVE_BIND` (`127.0.0.1`) and
-  `AGENTS_OBSERVE_API_BASE_URL` (`http(s)://127.0.0.1` or `localhost`).
+  `AGENTS_OBSERVE_API_BASE_URL` (`http(s)://127.0.0.1` or `localhost`, path `/api`).
 - **Env-only, ignored in the file:** `AGENTS_OBSERVE_DOCKER_IMAGE`,
   `AGENTS_OBSERVE_RUNTIME`, `AGENTS_OBSERVE_CORS_ORIGINS`, and
   `AGENTS_OBSERVE_REDACT_PATTERNS_PATH`.

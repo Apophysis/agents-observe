@@ -28,6 +28,21 @@ function writeTranscript(lines) {
 }
 
 describe('codex.getSessionInfo', () => {
+  it('logs that git info was found, never the repository URL or branch', () => {
+    const token = `fake-${Date.now()}`
+    const repository_url = `https://user:${token}@github.com/ex/r.git`
+    const { path, dir } = writeTranscript([
+      { payload: { git: { branch: `b-${token}`, repository_url } } },
+    ])
+    const log = makeLog()
+    const result = getSessionInfo({ transcriptPath: path }, { log })
+    expect(result.git.repository_url).toBe(repository_url)
+    const logged = JSON.stringify(Object.values(log).flatMap((fn) => fn.mock.calls))
+    expect(logged).toContain('hasRepo=true')
+    expect(logged).not.toContain(token)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it('returns null when transcriptPath is missing', () => {
     expect(getSessionInfo({}, { log: makeLog() })).toBeNull()
   })

@@ -11,10 +11,16 @@ import {
 } from '../../../../../hooks/scripts/lib/agents/claude-code.mjs'
 
 describe('claude-code.titleFromEntry', () => {
-  const user = (content, extra = {}) => ({ type: 'user', message: { role: 'user', content }, ...extra })
+  const user = (content, extra = {}) => ({
+    type: 'user',
+    message: { role: 'user', content },
+    ...extra,
+  })
 
   it('uses the first line of a string prompt', () => {
-    expect(titleFromEntry(user('Fix the login redirect\nand add a test'))).toBe('Fix the login redirect')
+    expect(titleFromEntry(user('Fix the login redirect\nand add a test'))).toBe(
+      'Fix the login redirect',
+    )
   })
 
   it('reads the first text block of array content', () => {
@@ -65,6 +71,19 @@ function writeTranscript(lines) {
 }
 
 describe('claude-code.getSessionInfo', () => {
+  it('logs that a branch and title were found, never their text', () => {
+    const secret = `fake-${Date.now()}`
+    const { path, dir } = writeTranscript([
+      { type: 'user', gitBranch: `b-${secret}`, message: { role: 'user', content: secret } },
+    ])
+    const log = makeLog()
+    expect(getSessionInfo({ transcriptPath: path }, { log }).title).toBe(secret)
+    const logged = JSON.stringify(Object.values(log).flatMap((fn) => fn.mock.calls))
+    expect(logged).toContain('hasTitle=true')
+    expect(logged).not.toContain(secret)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it('returns null when transcriptPath is missing', () => {
     expect(getSessionInfo({}, { log: makeLog() })).toBeNull()
   })

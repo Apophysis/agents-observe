@@ -198,6 +198,8 @@ describe('loopback guard for exposure settings', () => {
     for (const [raw, stored] of [
       ['http://127.0.0.1:4981/api', 'http://127.0.0.1:4981/api'],
       ['https://localhost:4981/api/', 'https://localhost:4981/api'],
+      ['http://127.0.0.1:4981', 'http://127.0.0.1:4981/api'],
+      ['http://localhost:4981/', 'http://localhost:4981/api'],
       ['', ''],
     ]) {
       expect(setConfigValue(path(), 'API_BASE_URL', raw)).toMatchObject({ ok: true, value: stored })
@@ -215,6 +217,10 @@ describe('loopback guard for exposure settings', () => {
     'http://127.0.0.1:4981/api#x',
     'http://[::1]:4981/api',
     'ftp://127.0.0.1/api',
+    'http://127.0.0.1:4981/foo',
+    'http://127.0.0.1:4981/api/events',
+    'http://127.0.0.1:0',
+    'http://127.0.0.1:0/api',
     'not a url',
   ]
   it.each(badUrls)('refuses API URL "%s", also when hand-edited', (bad) => {
@@ -382,6 +388,16 @@ describe('configCommand', () => {
     expect(code).not.toBe(0)
     expect(out).toContain('loopback')
     expect(run(['get', 'bind']).out).not.toContain('0.0.0.0')
+  })
+
+  it('never prints credentials from an API URL env var', () => {
+    const password = `fake-${Date.now()}`
+    const env = { AGENTS_OBSERVE_API_BASE_URL: `http://user:${password}@remote:4981/api` }
+    for (const args of [['list'], ['get', 'API_BASE_URL']]) {
+      const { out } = run(args, env)
+      expect(out).toContain('AGENTS_OBSERVE_API_BASE_URL=http://remote:4981/api')
+      expect(out).not.toContain(password)
+    }
   })
 
   it('warns when an env var shadows the new value', () => {

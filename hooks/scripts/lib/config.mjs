@@ -6,12 +6,7 @@ import { resolve, dirname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync, statSync } from 'node:fs'
 import { ALL_CALLBACK_HANDLERS } from './callbacks.mjs'
-import {
-  resolvePluginDataDir,
-  readServerPortFile,
-  readVersionFile,
-  ensureLocalDataDirs,
-} from './fs.mjs'
+import { resolvePluginDataDir, readVersionFile, ensureLocalDataDirs } from './fs.mjs'
 import { maybeMigrateLegacyDb } from './migrate-db.mjs'
 import { configFilePath, readConfigFile, SETTABLE_VARS } from './config-file.mjs'
 
@@ -42,14 +37,12 @@ const isHttpUrl = (v) => {
  * bad value must never throw: warn once (without the value, it may hold
  * credentials) and fall back to the local server.
  */
-function resolveApiBaseUrl({ customUrl, savedPort, serverPort }) {
+function resolveApiBaseUrl({ customUrl, serverPort }) {
   if (customUrl) {
     if (isHttpUrl(customUrl)) return { apiBaseUrl: customUrl, isCustom: true }
     warnOnce('AGENTS_OBSERVE_API_BASE_URL is not a valid http(s) URL, using the local server')
   }
-  // The port file is only trusted as a plain port number: anything else could
-  // change the host of the URL built below.
-  let port = savedPort && isPort(savedPort) ? savedPort : serverPort
+  let port = serverPort
   if (!isPort(port)) {
     warnOnce(`AGENTS_OBSERVE_SERVER_PORT is not a valid port, using ${DEFAULT_SERVER_PORT}`)
     port = DEFAULT_SERVER_PORT
@@ -165,12 +158,12 @@ export function getConfig(overrides = {}) {
   const serverPort =
     String(overrides.serverPort || env.AGENTS_OBSERVE_SERVER_PORT || '').trim() ||
     DEFAULT_SERVER_PORT
-  // Port the server actually got, which differs from serverPort when that one
-  // was taken and docker auto-assigned another. Removed when the server is stopped.
-  const savedPort = readServerPortFile({ serverPortFile })
+  // serverPortFile is written on start but deliberately not read here, so an
+  // auto-assigned port is not discovered. The file is shared by every server on
+  // this data root and can be stale: using it safely needs the preferred/actual
+  // port pair in the file plus a health id check before any event is sent.
   const { apiBaseUrl, isCustom: hasCustomApiUrl } = resolveApiBaseUrl({
     customUrl: (overrides.baseUrl || env.AGENTS_OBSERVE_API_BASE_URL || '').trim(),
-    savedPort,
     serverPort,
   })
   const baseOrigin = new URL(apiBaseUrl).origin

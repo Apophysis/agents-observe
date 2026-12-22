@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync, statSync } from 'node:fs'
 import { parse, resolve } from 'node:path'
 
 /**
@@ -77,26 +77,13 @@ export function resolvePluginDataDir(config) {
   for (const suffix of [`${pluginName}-inline`, pluginName]) {
     const candidate = resolve(pluginsDataRoot, suffix)
     try {
-      readFileSync(resolve(candidate, config.serverPortFileName), 'utf8')
-      return candidate
+      // stat, not read: opening a FIFO here would hang every hook.
+      if (statSync(resolve(candidate, config.serverPortFileName)).isFile()) return candidate
     } catch {
       // not this one, try next
     }
   }
   return null
-}
-
-/**
- * Read the local server port file created when server starts
- * @param {object} config - needs serverPortFile
- * @returns {string|null} port string or null
- */
-export function readServerPortFile(config) {
-  try {
-    return readFileSync(config.serverPortFile, 'utf8').trim() || null
-  } catch {
-    return null
-  }
 }
 
 export function saveServerPortFile(config, port) {

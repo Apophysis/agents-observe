@@ -2,7 +2,7 @@
 // Hook command implementations for the Agents Observe CLI.
 // Separated from observe_cli.mjs to keep the CLI entrypoint thin.
 
-import { postJson, getJson } from './http.mjs'
+import { postJson, getJson, safeUrl } from './http.mjs'
 import { handleCallbackRequests } from './callbacks.mjs'
 import { startServer } from './docker.mjs'
 import { getAgentClass, getAgentLib } from './agents/index.mjs'
@@ -230,7 +230,7 @@ export async function hookAutostartCommand(config, log) {
     if (config.hasCustomApiUrl) {
       log.warn('Server unreachable at custom API URL — skipping auto-start')
       outputClaudeSystemMessage(
-        `Agents Observe: server unreachable at ${config.apiBaseUrl}. Run /observe status for help.`,
+        `Agents Observe: server unreachable at ${safeUrl(config.apiBaseUrl)}. Run /observe status for help.`,
       )
       return
     }
@@ -252,7 +252,7 @@ export async function hookAutostartCommand(config, log) {
     while (Date.now() < deadline) {
       const h = await getJson(`${config.apiBaseUrl}/health`, { log: null })
       if (h.status === 200 && h.body?.ok) {
-        // The port that answered, which is not serverPort when it was auto-assigned.
+        // The port that answered: not serverPort when that was invalid and defaulted.
         actualPort = new URL(config.apiBaseUrl).port || config.serverPort
         break
       }

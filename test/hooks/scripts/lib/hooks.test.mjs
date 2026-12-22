@@ -154,7 +154,8 @@ describe('hook logging', () => {
       stdin.end(input)
       await done
       if (input.startsWith('{"')) await gotPost
-      else await new Promise((r) => setTimeout(r, 20))
+      else
+        await vi.waitFor(() => expect(lines.join()).toContain('Failed to parse'), { timeout: 2000 })
       return lines.join('\n')
     } finally {
       server.close()
@@ -221,5 +222,30 @@ describe('hook logging', () => {
     } finally {
       server.close()
     }
+  })
+
+  it('hook-autostart never shows credentials from a custom API URL', async () => {
+    const password = fakeSecret()
+    const stdin = new PassThrough()
+    Object.defineProperty(process, 'stdin', { value: stdin, configurable: true })
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    const lines = []
+    const add = (msg) => lines.push(String(msg))
+    const log = { error: add, warn: add, info: add, debug: add, trace: add }
+    const config = {
+      apiBaseUrl: `http://user:${password}@127.0.0.1:1/api`,
+      baseOrigin: 'http://127.0.0.1:1',
+      hasCustomApiUrl: true,
+      allowedCallbacks: new Set(),
+      agentClass: 'claude-code',
+    }
+    const done = hookAutostartCommand(config, log)
+    stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's1' }))
+    await done
+    const shown = write.mock.calls.map(([s]) => s).join('\n')
+    expect(shown).toContain('unreachable at http://127.0.0.1:1/api.')
+    expect(shown).not.toContain(password)
+    expect(lines.join('\n')).toContain('http://127.0.0.1:1/api/events')
+    expect(lines.join('\n')).not.toContain(password)
   })
 })

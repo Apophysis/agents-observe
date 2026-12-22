@@ -1,4 +1,4 @@
-import { postJson } from './http.mjs'
+import { postJson, safeUrl } from './http.mjs'
 import { AGENT_LIBS } from './agents/index.mjs'
 
 /* Array of all available callbacks */
@@ -93,7 +93,7 @@ export async function handleCallbackRequests(requests, { config, log }) {
         cwd: req.args?.cwd ?? null,
       }
       const callbackUrl = `${config.baseOrigin}${req.callback}`
-      log.debug(`Posting callback response to ${callbackUrl}`)
+      log.debug(`Posting callback response to ${safeUrl(callbackUrl)}`)
 
       const resp = await postJson(callbackUrl, payload)
       log.trace(`Callback response status: ${resp.status}`)
