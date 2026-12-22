@@ -126,3 +126,44 @@ describe('back/forward reconciliation', () => {
     expect(s.selectedSessionId).toBeNull() // session cleared
   })
 })
+
+describe('openAnalytics', () => {
+  it('opens global analytics from a session as a single history entry', () => {
+    useUIStore.setState({
+      selectedProjectId: 7,
+      selectedProjectSlug: 'alpha',
+      selectedSessionId: 'sess-1',
+    })
+    const push = vi.spyOn(window.history, 'pushState')
+    useUIStore.getState().openAnalytics()
+
+    const s = useUIStore.getState()
+    expect(s.selectedProjectId).toBeNull()
+    expect(s.selectedSessionId).toBeNull()
+    expect(s.currentView).toBe('analytics')
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(window.location.hash).toBe('#/:analytics')
+    push.mockRestore()
+  })
+
+  it('keeps the project when project-scoped', () => {
+    useUIStore.setState({
+      selectedProjectId: 7,
+      selectedProjectSlug: 'alpha',
+      selectedSessionId: 'sess-1',
+    })
+    useUIStore.getState().openAnalytics(true)
+
+    const s = useUIStore.getState()
+    expect(s.selectedProjectId).toBe(7)
+    expect(s.selectedSessionId).toBeNull()
+    expect(window.location.hash).toBe('#/alpha:analytics')
+  })
+
+  it('navigating to a project clears the analytics view', () => {
+    useUIStore.getState().openAnalytics()
+    useUIStore.getState().setSelectedProject(3, 'beta')
+    expect(useUIStore.getState().currentView).toBeNull()
+    expect(window.location.hash).toBe('#/beta')
+  })
+})

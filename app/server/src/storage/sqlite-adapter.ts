@@ -21,6 +21,8 @@ import { DuplicateEventSignatureError } from './types'
 import type { Filter, FilterRow, FilterPattern } from '../types'
 import { randomUUID } from 'node:crypto'
 import { SEED_FILTERS } from './seed-filters'
+import { queryAnalytics, type AnalyticsQuery, type AnalyticsResult } from './analytics'
+import { queryRetro, type RetroQuery, type RetroResult } from './retro'
 
 export class SqliteAdapter implements EventStore {
   private db: Database.Database
@@ -213,6 +215,10 @@ export class SqliteAdapter implements EventStore {
       this.db.exec(
         'ALTER TABLE sessions ADD COLUMN pending_notification_count INTEGER NOT NULL DEFAULT 0',
       )
+    }
+    // Cached token / cost totals (JSON) — see services/session-usage.ts.
+    if (!sessionColsAfter.some((c) => c.name === 'usage')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN usage TEXT')
     }
     if (!sessionColsAfter.some((c) => c.name === 'last_notification_ts')) {
       this.db.exec('ALTER TABLE sessions ADD COLUMN last_notification_ts INTEGER')
@@ -440,6 +446,8 @@ export class SqliteAdapter implements EventStore {
       'CREATE INDEX IF NOT EXISTS idx_events_session_ts ON events(session_id, timestamp)',
     )
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_events_agent_ts ON events(agent_id, timestamp)')
+    // Cross-session analytics scans events by time window alone.
+    this.db.exec('CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp)')
     this.db.exec(
       'CREATE INDEX IF NOT EXISTS idx_events_session_hook ON events(session_id, hook_name)',
     )
@@ -571,7 +579,8 @@ export class SqliteAdapter implements EventStore {
 
   async isSlugAvailable(slug: string): Promise<boolean> {
     const row = this.db.prepare(`SELECT id FROM projects WHERE slug = ?`).get(slug) as
-      { id: number } | undefined
+      | { id: number }
+      | undefined
     return row === undefined
   }
 
@@ -589,12 +598,14 @@ export class SqliteAdapter implements EventStore {
       .run(slug, name ?? slug, now, now)
     const created = insertResult.changes === 1
     let row = this.db.prepare('SELECT id, slug FROM projects WHERE slug = ?').get(slug) as
-      { id: number; slug: string } | undefined
+      | { id: number; slug: string }
+      | undefined
     if (!row) {
       // Defensive retry — SQLite serializes writes so this is unreachable
       // in practice. Retry once before giving up.
       row = this.db.prepare('SELECT id, slug FROM projects WHERE slug = ?').get(slug) as
-        { id: number; slug: string } | undefined
+        | { id: number; slug: string }
+        | undefined
       if (!row) throw new Error(`findOrCreateProjectBySlug: slug ${slug} disappeared`)
     }
     return { id: row.id, slug: row.slug, created }
@@ -631,7 +642,8 @@ export class SqliteAdapter implements EventStore {
          LIMIT 1`,
       )
       .get(excludeSessionId, startCwd, startCwd, basedirPrefix, basedirPrefix) as
-      { project_id: number } | undefined
+      | { project_id: number }
+      | undefined
     return row ? { projectId: row.project_id } : null
   }
 
@@ -819,6 +831,14 @@ export class SqliteAdapter implements EventStore {
       .run(JSON.stringify(patch), Date.now(), sessionId)
   }
 
+  async setSessionUsage(sessionId: string, usage: object): Promise<void> {
+    // Deliberately leaves updated_at alone: a background usage refresh is
+    // not a user-visible edit of the session.
+    this.db
+      .prepare('UPDATE sessions SET usage = ? WHERE id = ?')
+      .run(JSON.stringify(usage), sessionId)
+  }
+
   async updateSessionSlug(sessionId: string, slug: string): Promise<void> {
     this.db
       .prepare(
@@ -993,7 +1013,8 @@ export class SqliteAdapter implements EventStore {
 
   async getFilterById(id: string): Promise<Filter | null> {
     const row = this.db.prepare('SELECT * FROM filters WHERE id = ?').get(id) as
-      FilterRow | undefined
+      | FilterRow
+      | undefined
     return row ? this.rowToFilter(row) : null
   }
 
@@ -1509,6 +1530,14 @@ export class SqliteAdapter implements EventStore {
     }
 
     return result
+  }
+
+  async getAnalytics(query: AnalyticsQuery): Promise<AnalyticsResult> {
+    return queryAnalytics(this.db, query)
+  }
+
+  async getRetro(query: RetroQuery): Promise<RetroResult> {
+    return queryRetro(this.db, query)
   }
 
   async healthCheck(): Promise<{ ok: boolean; error?: string }> {

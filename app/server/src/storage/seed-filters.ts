@@ -34,7 +34,10 @@ export const SEED_FILTERS: SeedFilter[] = [
     display: 'secondary',
     combinator: 'and',
     patterns: [
-      { target: 'hook', regex: '^(PreToolUse|PostToolUse|PostToolUseFailure|PostToolBatch)$' },
+      {
+        target: 'hook',
+        regex: '^(PreToolUse|PostToolUse|PostToolUseFailure|PostToolBatch|BeforeTool|AfterTool)$',
+      },
     ],
     config: { color: '#7b8494' },
   },
@@ -44,7 +47,7 @@ export const SEED_FILTERS: SeedFilter[] = [
     pillName: 'Prompts',
     display: 'primary',
     combinator: 'and',
-    patterns: [{ target: 'hook', regex: '^(UserPromptSubmit|UserPromptExpansion)$' }],
+    patterns: [{ target: 'hook', regex: '^(UserPromptSubmit|UserPromptExpansion|BeforeAgent)$' }],
     config: { color: '#c8457a' },
   },
   {
@@ -60,9 +63,12 @@ export const SEED_FILTERS: SeedFilter[] = [
     // isn't supported by RE2 (planned backend), so we use the
     // explicit `negate` flag instead.
     patterns: [
-      { target: 'hook', regex: '^(PreToolUse|PostToolUse|PostToolUseFailure|PostToolBatch)$' },
+      {
+        target: 'hook',
+        regex: '^(PreToolUse|PostToolUse|PostToolUseFailure|PostToolBatch|BeforeTool|AfterTool)$',
+      },
       { target: 'tool', regex: '^.+' },
-      { target: 'tool', regex: '^(Agent$|TaskCreate$|TaskUpdate$|mcp__)', negate: true },
+      { target: 'tool', regex: '^(Agent$|TaskCreate$|TaskUpdate$|mcp_)', negate: true },
     ],
     config: { color: '#3a7fdc' },
   },
@@ -98,7 +104,7 @@ export const SEED_FILTERS: SeedFilter[] = [
     combinator: 'or',
     patterns: [
       { target: 'hook', regex: '^(Elicitation|ElicitationResult)$' },
-      { target: 'tool', regex: '^mcp__' },
+      { target: 'tool', regex: '^mcp_' },
     ],
     config: { color: '#13917a' },
   },
@@ -153,7 +159,9 @@ export const SEED_FILTERS: SeedFilter[] = [
     pillName: 'Stop',
     display: 'primary',
     combinator: 'and',
-    patterns: [{ target: 'hook', regex: '^(Stop|StopFailure|SubagentStop|stop_hook_summary)$' }],
+    patterns: [
+      { target: 'hook', regex: '^(Stop|StopFailure|SubagentStop|stop_hook_summary|AfterAgent)$' },
+    ],
     config: { color: '#7b8494' },
   },
   {
@@ -162,7 +170,7 @@ export const SEED_FILTERS: SeedFilter[] = [
     pillName: 'Compact',
     display: 'primary',
     combinator: 'and',
-    patterns: [{ target: 'hook', regex: '^(PreCompact|PostCompact)$' }],
+    patterns: [{ target: 'hook', regex: '^(PreCompact|PostCompact|PreCompress)$' }],
     config: { color: '#7b8494' },
   },
   {

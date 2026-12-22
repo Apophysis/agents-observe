@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import type { EventStore } from '../storage/types'
 import { config } from '../config'
 import { apiError } from '../errors'
+import { getSessionUsage } from '../services/session-usage'
 
 function deriveSessionStatus(stoppedAt: number | null | undefined): string {
   return stoppedAt ? 'ended' : 'active'
@@ -11,6 +12,15 @@ function deriveSessionStatus(stoppedAt: number | null | undefined): string {
 function parseAgentClasses(raw: unknown): string[] {
   if (typeof raw !== 'string' || !raw) return []
   return raw.split(',').filter(Boolean)
+}
+
+function parseUsage(raw: unknown): unknown {
+  if (typeof raw !== 'string' || !raw) return null
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
 }
 
 type Env = {
@@ -42,6 +52,7 @@ function rowToRecentSession(r: any) {
     eventCount: r.event_count,
     lastActivity: r.last_activity,
     agentClasses: parseAgentClasses(r.agent_classes),
+    usage: parseUsage(r.usage),
   }
 }
 
@@ -89,7 +100,28 @@ router.get('/sessions/:id', async (c) => {
     eventCount: row.event_count,
     lastActivity: row.last_activity,
     agentClasses: parseAgentClasses(row.agent_classes),
+    usage: parseUsage(row.usage),
   })
+})
+
+// GET /sessions/:id/usage — token / cost totals, cached per transcript
+// revision. 404/403/413 mirror the transcript-stats error codes.
+router.get('/sessions/:id/usage', async (c) => {
+  const store = c.get('store')
+  const sessionId = decodeURIComponent(c.req.param('id'))
+  try {
+    const result = await getSessionUsage(store, sessionId)
+    if (result === null) {
+      return apiError(c, 404, 'Usage is not available for this agent class.', {
+        code: 'unsupported',
+      })
+    }
+    if ('error' in result) return apiError(c, result.status, result.message, { code: result.error })
+    return c.json(result)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    return apiError(c, 500, 'Failed to compute usage', { code: 'parse_error', details: message })
+  }
 })
 
 // GET /sessions/:id/agents

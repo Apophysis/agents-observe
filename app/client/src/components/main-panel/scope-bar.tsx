@@ -2,6 +2,11 @@ import { useUIStore } from '@/stores/ui-store'
 import { Button } from '@/components/ui/button'
 import { LogsModal } from './logs-modal'
 import { AgentCombobox } from './agent-combobox'
+import { ExportMenu } from './export-menu'
+import { AlertsMenu } from './alerts-menu'
+import { UsageChip } from './usage-chip'
+import { ReplayButton } from './replay-bar'
+import { ImproveButton } from '@/components/improve/improve-dialog'
 import { ArrowDownToLine, SquarePen, BarChart3, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 
 export function ScopeBar() {
@@ -26,6 +31,10 @@ export function ScopeBar() {
       <AgentCombobox />
 
       <div className="flex items-center gap-1 shrink-0">
+        {/* Token / cost totals (hidden when unavailable) */}
+        <UsageChip sessionId={selectedSessionId} />
+        {/* Alerts (hidden when the session is clean) */}
+        <AlertsMenu sessionId={selectedSessionId} />
         {/* Follow */}
         <Button
           variant={autoFollow ? 'default' : 'ghost'}
@@ -56,6 +65,10 @@ export function ScopeBar() {
             <ChevronsUpDown className="h-3.5 w-3.5" />
           )}
         </Button>
+        {/* Replay */}
+        <ReplayButton sessionId={selectedSessionId} />
+        {/* Improve */}
+        <ImproveButton scope={{ sessionId: selectedSessionId }} />
         {/* Logs */}
         <LogsModal />
         {/* Stats */}
@@ -68,6 +81,8 @@ export function ScopeBar() {
         >
           <BarChart3 className="h-3.5 w-3.5" />
         </Button>
+        {/* Export */}
+        <ExportMenu sessionId={selectedSessionId} />
         {/* Edit */}
         <Button
           variant="ghost"

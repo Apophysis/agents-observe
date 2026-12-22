@@ -4,11 +4,13 @@
 
 import * as claudeCode from './claude-code.mjs'
 import * as codex from './codex.mjs'
+import * as gemini from './gemini.mjs'
 import * as defaultLib from './default.mjs'
 
 export const AGENT_LIBS = {
   'claude-code': claudeCode,
   codex: codex,
+  gemini: gemini,
   default: defaultLib,
 }
 
@@ -42,7 +44,7 @@ export function isNotificationEvent(config, hookEvent, _hookPayload) {
  * accepts `log` and `hookPayload` so a future heuristic can sniff the
  * payload shape without breaking callers.
  *
- * @returns {'claude-code'|'codex'|'default'}
+ * @returns {'claude-code'|'codex'|'gemini'|'default'}
  */
 export function getAgentClass(config, _log, _hookPayload) {
   const configured = config?.agentClass

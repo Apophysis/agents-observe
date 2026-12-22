@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Clock, CalendarDays } from 'lucide-react'
+import { Clock, CalendarDays, BarChart3 } from 'lucide-react'
 import { useSessions } from '@/hooks/use-sessions'
 import { useProjects } from '@/hooks/use-projects'
 import { useUIStore } from '@/stores/ui-store'
@@ -33,31 +33,40 @@ export function ProjectPage() {
             {sessions?.length ?? 0} session{sessions?.length !== 1 ? 's' : ''}
           </p>
         </div>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer"
-              onClick={() =>
-                setSessionSortOrder(sessionSortOrder === 'activity' ? 'created' : 'activity')
-              }
-            >
-              {sessionSortOrder === 'activity' ? (
-                <>
-                  <Clock className="h-3 w-3" /> Recent
-                </>
-              ) : (
-                <>
-                  <CalendarDays className="h-3 w-3" /> Created
-                </>
-              )}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="text-xs">
-            {sessionSortOrder === 'activity'
-              ? 'Sorted by recent activity'
-              : 'Sorted by creation date'}
-          </TooltipContent>
-        </Tooltip>
+        <div className="flex items-center gap-3">
+          <button
+            className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer"
+            onClick={() => useUIStore.getState().openAnalytics(true)}
+            title="Project analytics"
+          >
+            <BarChart3 className="h-3 w-3" /> Analytics
+          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer"
+                onClick={() =>
+                  setSessionSortOrder(sessionSortOrder === 'activity' ? 'created' : 'activity')
+                }
+              >
+                {sessionSortOrder === 'activity' ? (
+                  <>
+                    <Clock className="h-3 w-3" /> Recent
+                  </>
+                ) : (
+                  <>
+                    <CalendarDays className="h-3 w-3" /> Created
+                  </>
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="left" className="text-xs">
+              {sessionSortOrder === 'activity'
+                ? 'Sorted by recent activity'
+                : 'Sorted by creation date'}
+            </TooltipContent>
+          </Tooltip>
+        </div>
       </div>
       <div className="flex-1 overflow-y-auto">
         {isLoading && (

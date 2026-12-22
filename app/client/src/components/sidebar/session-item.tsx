@@ -11,6 +11,7 @@ import {
   useAnnounceVisibleBell,
 } from './notification-indicator'
 import { useSessionPulseActive } from '@/hooks/use-pulse-active'
+import { usageDetail, usageShortLabel } from '@/lib/usage-format'
 import type { Session } from '@/types'
 
 interface SessionItemProps {
@@ -227,7 +228,8 @@ export function SessionItem({
               />
             ) : (
               <span
-                className="truncate"
+                // flex-1 pushes the trailing time / usage / count to the right.
+                className="truncate flex-1 min-w-0"
                 onDoubleClick={(e) => {
                   e.stopPropagation()
                   startEditing(e)
@@ -239,6 +241,11 @@ export function SessionItem({
             {!isEditing && relativeTime && (
               <span className="text-[10px] text-muted-foreground/60 dark:text-muted-foreground/40 ml-auto shrink-0 hidden @[275px]:inline group-hover:!hidden">
                 {relativeTime}
+              </span>
+            )}
+            {!isEditing && session.usage && (
+              <span className="text-[10px] tabular-nums text-muted-foreground/60 dark:text-muted-foreground/50 shrink-0 hidden @[240px]:inline group-hover:!hidden">
+                {usageShortLabel(session.usage)}
               </span>
             )}
             {!isEditing && eventCount != null && (
@@ -295,6 +302,7 @@ export function SessionItem({
             ))}
           </div>
         )}
+        {session.usage && <div className="opacity-80">Usage: {usageDetail(session.usage)}</div>}
         <div className="opacity-80">
           {statusLabel}: {formatRelativeTime(lastActivityTs)} - Created:{' '}
           {formatRelativeTime(session.startedAt)}

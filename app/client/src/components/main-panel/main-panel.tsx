@@ -1,10 +1,11 @@
-import { useUIStore } from '@/stores/ui-store'
+import { useUIStore, ANALYTICS_VIEW } from '@/stores/ui-store'
 import { useEffectiveEvents } from '@/hooks/use-effective-events'
 import { useAgents } from '@/hooks/use-agents'
 import { useSessions } from '@/hooks/use-sessions'
 import { EventProcessingProvider } from '@/agents/event-processing-context'
 import { SessionBreadcrumb } from './session-breadcrumb'
 import { ScopeBar } from './scope-bar'
+import { ReplayBar } from './replay-bar'
 import { EventFilterBar } from './event-filter-bar'
 import { ActivityTimeline } from '@/components/timeline/activity-timeline'
 import { EventStream } from '@/components/event-stream/event-stream'
@@ -12,9 +13,11 @@ import { CommsGraph } from '@/components/comms-graph/comms-graph'
 import { HomePage } from './home-page'
 import { ProjectPage } from './project-page'
 import { useRegionShortcuts } from '@/hooks/use-region-shortcuts'
+import { AnalyticsPage } from '@/components/analytics/analytics-page'
 
 export function MainPanel() {
-  const { selectedProjectId, selectedProjectSlug, selectedSessionId, routeError } = useUIStore()
+  const { selectedProjectId, selectedProjectSlug, selectedSessionId, routeError, currentView } =
+    useUIStore()
 
   // A session route renders as soon as we know the session id — even with no
   // resolved (or no existing) project. Unassigned sessions have no project at
@@ -36,6 +39,10 @@ export function MainPanel() {
   if (!selectedProjectId && selectedProjectSlug) {
     if (routeError === selectedProjectSlug) return <RouteNotFound target={selectedProjectSlug} />
     return <div className="flex-1" />
+  }
+
+  if (currentView === ANALYTICS_VIEW) {
+    return <AnalyticsPage projectId={selectedProjectId} />
   }
 
   if (!selectedProjectId) {
@@ -107,6 +114,7 @@ function SessionView({ sessionId, projectId }: { sessionId: string; projectId: n
       <div className="flex-1 flex flex-col overflow-hidden">
         <SessionBreadcrumb />
         <ScopeBar />
+        <ReplayBar />
         <EventFilterBar />
         <ViewToggle />
         {viewMode === 'graph' ? (

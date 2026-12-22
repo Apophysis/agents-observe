@@ -1,6 +1,8 @@
 // app/server/src/storage/types.ts
 
 import type { Filter } from '../types'
+import type { AnalyticsQuery, AnalyticsResult } from './analytics'
+import type { RetroQuery, RetroResult } from './retro'
 
 export class DuplicateEventSignatureError extends Error {
   constructor(public readonly signatureHash: string) {
@@ -106,6 +108,8 @@ export interface EventStore {
   updateSessionStatus(id: string, status: string): Promise<void>
   patchSessionMetadata(sessionId: string, patch: Record<string, unknown>): Promise<void>
   updateSessionSlug(sessionId: string, slug: string): Promise<void>
+  /** Cache token / cost totals on the session row (JSON in `sessions.usage`). */
+  setSessionUsage(sessionId: string, usage: object): Promise<void>
   updateSessionProject(sessionId: string, projectId: number): Promise<void>
   updateAgentName(agentId: string, name: string): Promise<void>
   /** Set `pending_notification_ts = timestamp` and bump count + last. */
@@ -146,6 +150,10 @@ export interface EventStore {
    *  these are genuinely user-actionable. */
   getUnassignedSessions(limit?: number): Promise<any[]>
   healthCheck(): Promise<{ ok: boolean; error?: string }>
+  /** Cross-session aggregates for the Analytics view. */
+  getAnalytics(query: AnalyticsQuery): Promise<AnalyticsResult>
+  /** Recurring-problem findings + an improvement prompt (Improve / `/observe improve`). */
+  getRetro(query: RetroQuery): Promise<RetroResult>
   /**
    * Scan all tables for rows with broken foreign keys and repair them.
    * - Sessions with invalid project_id → project_id set to NULL

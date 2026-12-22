@@ -61,6 +61,7 @@ export function ActivityTimeline() {
     enterRewindMode,
     exitRewindMode,
   } = useUIStore()
+  const replaying = useUIStore((s) => s.replayEvents !== null)
 
   const { data: sessions } = useSessions(selectedProjectId)
   const effectiveSessionId = selectedSessionId || sessions?.[0]?.id || null
@@ -203,7 +204,7 @@ export function ActivityTimeline() {
         <div className="flex items-center justify-between px-3 py-1 border-b border-border/50">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground font-medium">Activity</span>
-            {rewindMode && (
+            {rewindMode && !replaying && (
               <span className="text-[9px] px-1.5 py-px rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
                 REWIND
               </span>

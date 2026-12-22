@@ -1,6 +1,6 @@
 # Agents Observe
 
-Real-time observability dashboard for Claude Code and Codex agents.
+Real-time observability dashboard for Claude Code, Codex, and Gemini CLI agents.
 
 Includes powerful filtering, searching, and visualization of multi-agent sessions with full replay and token usage stats.
 
@@ -96,11 +96,13 @@ Use the `/observe debug` claude command to help troubleshoot and fix installatio
 |-------|-------------|
 | `/observe view` | Open the current session in the dashboard |
 | `/observe stats` | Open the current session's stats modal in the dashboard |
+| `/observe improve [project\|all] [days]` | Find recurring agent problems and apply fixes (CLAUDE.md rules, allow rules) |
 | `/observe` | Open the dashboard URL and check if the server is running |
 | `/observe status` | Show server health, version, runtime, and config details |
 | `/observe start` | Start the server |
 | `/observe stop` | Stop the server |
 | `/observe restart` | Restart the MCP server |
+| `/observe config` | View or change persistent settings (auto-shutdown, port, log level, …) |
 | `/observe logs` | Show recent Docker container logs |
 | `/observe debug` | Diagnose server issues (health, docker logs, mcp.log, cli.log) |
 
@@ -125,6 +127,13 @@ This matters because:
 - Expand any event to see the full payload, command, and result
 - Click timeline icons to jump to specific events in the stream
 - Browse historical sessions with human-readable names (e.g., "twinkly-hugging-dragon")
+- Replay a finished session step by step, with play/pause, a scrubber, and 1×–100× speed
+- Get alerts for repeated tool failures, loops, slow or stuck tools, and permission denials
+- See token and cost totals per session in the sidebar, with a per-agent breakdown
+- Explore cross-session analytics: tool usage and failure rates, activity by day and hour, busiest projects
+- Export a session as Markdown, a self-contained HTML report, or raw JSON
+- Close the improvement loop: the **Improve** button (session toolbar, Analytics page) and `/observe improve` find recurring failures, retry loops, permission prompts, and slow tools, suggest a fix for each, and track whether the numbers drop
+- Observe Gemini CLI sessions alongside Claude Code and Codex
 
 ## Architecture
 
@@ -179,6 +188,115 @@ A few commonly used ones:
 | `AGENTS_OBSERVE_API_BASE_URL` | `http://127.0.0.1:4981/api` | Full URL for the events endpoint. |
 
 See [`docs/ENVIRONMENT.md`](./docs/ENVIRONMENT.md) for the full list.
+
+### Gemini CLI
+
+Gemini CLI has no plugin system, so start the server yourself (`just start`, or
+leave a Claude Code session with the plugin running) and add the hooks to
+`~/.gemini/settings.json` (all projects) or `.gemini/settings.json` (one
+project). Replace `/path/to/agents-observe` with your clone's location:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ],
+    "PreCompress": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agents-observe",
+            "command": "bash /path/to/agents-observe/hooks/scripts/gemini-hook.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`gemini-hook.sh` tags events with the `gemini` agent class and prints `{}`,
+since Gemini parses a hook's stdout as JSON. The model hooks (`BeforeModel`,
+`AfterModel`, `BeforeToolSelection`) are left out on purpose: `AfterModel` fires
+for every streamed chunk and would flood the dashboard.
 
 ### 3. Verify it works
 

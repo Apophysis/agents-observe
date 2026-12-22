@@ -8,6 +8,16 @@ let timelineScrollTo: ((timestamp: number) => void) | null = null
 let eventStreamScrollTo: ((eventId: number) => void) | null = null
 let syncSource: SyncSource | null = null
 let syncRafId: number | null = null
+let syncPaused = false
+
+/**
+ * Suspend the two-way sync. Replay drives both views itself (the stream
+ * auto-follows the newest row, the timeline follows the newest dot), so
+ * letting either view re-sync the other would fight it.
+ */
+export function setScrollSyncPaused(paused: boolean) {
+  syncPaused = paused
+}
 
 export function registerTimelineScroll(fn: ((timestamp: number) => void) | null) {
   timelineScrollTo = fn
@@ -31,6 +41,7 @@ export function getEventStreamScrollTo() {
  * the next animation frame.
  */
 export function withSyncLock(source: SyncSource, fn: () => void) {
+  if (syncPaused) return
   if (syncSource && syncSource !== source) return
   syncSource = source
   fn()

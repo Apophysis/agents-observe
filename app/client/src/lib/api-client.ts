@@ -7,6 +7,7 @@ import type {
   ParsedEvent,
   NotificationPayload,
   Filter,
+  SessionUsage,
 } from '@/types'
 import type { StageMapping } from '@/lib/stage'
 
@@ -95,10 +96,104 @@ export interface DailyCosts {
   skippedSessions: number
 }
 
+export interface AnalyticsData {
+  since: number
+  totals: {
+    sessions: number
+    events: number
+    agents: number
+    prompts: number
+    toolCalls: number
+    toolFailures: number
+    permissionDenials: number
+    avgSessionMs: number | null
+    medianSessionMs: number | null
+  }
+  daily: {
+    day: string
+    sessions: number
+    events: number
+    toolCalls: number
+    toolFailures: number
+  }[]
+  hourly: { hour: number; events: number }[]
+  tools: { tool: string; calls: number; failures: number }[]
+  projects: {
+    projectId: number | null
+    name: string
+    slug: string | null
+    sessions: number
+    events: number
+    toolFailures: number
+  }[]
+  agentClasses: { agentClass: string; sessions: number }[]
+  longestSessions: {
+    id: string
+    slug: string | null
+    projectName: string | null
+    startedAt: number
+    durationMs: number
+    events: number
+  }[]
+}
+
+export interface RetroMetrics {
+  sessions: number
+  toolCalls: number
+  toolFailures: number
+  failureRate: number | null
+  loops: number
+  permissionPrompts: number
+  permissionDenials: number
+  slowTools: number
+  costCents: number | null
+}
+
+export interface RetroFinding {
+  id: string
+  kind: 'tool-failure' | 'loop' | 'permission-prompt' | 'permission-denied' | 'slow-tool'
+  severity: 'high' | 'medium' | 'low'
+  title: string
+  tool: string
+  count: number
+  sessions: number
+  suggestion: string
+  examples: { sessionId: string; eventId: number; input: string; error?: string }[]
+}
+
+export interface RetroData {
+  scope: { sessionId?: string; since?: number; until: number; projectId?: number | null }
+  metrics: RetroMetrics
+  previous: RetroMetrics | null
+  findings: RetroFinding[]
+  prompt: string
+}
+
+/** Retro scope: one session, or a window of days (optionally one project). */
+export type RetroScope = { sessionId: string } | { days: number; projectId?: number | null }
+
 export const api = {
   getProjects: () => fetchJson<Project[]>('/projects'),
   getStages: () => fetchJson<StageMapping>('/stages'),
   getDailyCosts: (days: number) => fetchJson<DailyCosts>(`/costs/daily?days=${days}`),
+  /** Improvement retro: recurring problems + a prompt to fix them. */
+  getRetro: (scope: RetroScope) => {
+    const params = new URLSearchParams()
+    if ('sessionId' in scope) params.set('session', scope.sessionId)
+    else {
+      params.set('days', String(scope.days))
+      if (scope.projectId != null) params.set('project', String(scope.projectId))
+    }
+    return fetchJson<RetroData>(`/retro?${params}`)
+  },
+  /** Cross-session aggregates. `projectId` scopes to one project. */
+  getAnalytics: (days: number, projectId?: number | null) => {
+    const params = new URLSearchParams({ days: String(days) })
+    // getTimezoneOffset is minutes WEST of UTC; the server wants east.
+    params.set('tz', String(-new Date().getTimezoneOffset()))
+    if (projectId != null) params.set('projectId', String(projectId))
+    return fetchJson<AnalyticsData>(`/analytics?${params}`)
+  },
   getPendingNotifications: (sinceTs: number) =>
     fetchJson<NotificationPayload[]>(`/notifications?since=${sinceTs}`),
   getRecentSessions: (limit?: number, since?: number) => {
@@ -113,6 +208,19 @@ export const api = {
   getSessions: (projectId: number) => fetchJson<Session[]>(`/projects/${projectId}/sessions`),
   getSession: (sessionId: string) =>
     fetchJson<Session>(`/sessions/${encodeURIComponent(sessionId)}`),
+  /** Token / cost totals. Resolves null when usage isn't available for the
+   *  session (no transcript, unsupported agent class, stats disabled) —
+   *  an expected state, not an error, so it must not raise the global
+   *  error toast. Server errors still throw. */
+  getSessionUsage: async (sessionId: string): Promise<SessionUsage | null> => {
+    const path = `/sessions/${encodeURIComponent(sessionId)}/usage`
+    const res = await fetch(`${API_BASE}${path}`).catch((err) => {
+      throw new ApiError(0, path, `Network error: ${err instanceof Error ? err.message : err}`)
+    })
+    if (res.status === 403 || res.status === 404 || res.status === 413) return null
+    if (!res.ok) throw new ApiError(res.status, path, `${res.status} ${res.statusText}`)
+    return (await res.json()) as SessionUsage
+  },
   getAgent: (agentId: string) => fetchJson<ServerAgent>(`/agents/${encodeURIComponent(agentId)}`),
   getAgents: (sessionId: string) =>
     fetchJson<ServerAgent[]>(`/sessions/${encodeURIComponent(sessionId)}/agents`),

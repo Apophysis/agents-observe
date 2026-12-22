@@ -17,7 +17,7 @@ per-user behavior.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENTS_OBSERVE_AGENT_CLASS` | `claude-code` | Which agent class the CLI dispatches through: `claude-code`, `codex`, or anything else (falls back to the `unknown` lib). |
+| `AGENTS_OBSERVE_AGENT_CLASS` | `claude-code` | Which agent class the CLI dispatches through: `claude-code`, `codex`, `gemini`, or anything else (falls back to the `unknown` lib). |
 | `AGENTS_OBSERVE_PROJECT_SLUG` | *(unset)* | Override the project slug the CLI reports on each event. |
 | `AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS` | *(unset — defaults to `Notification`)* | Comma-separated hook events that trigger the notification bell. Empty string (`""`) disables bells entirely. Claude Code's `Notification` hook fires by default; Codex has no equivalent, so Codex users must opt in (e.g. set to `Stop` to fire on turn end). See [spec-configurable-notification-events.md](./plans/spec-configurable-notification-events.md). |
 | `AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS` | `all` | Comma-separated allowlist of server-initiated callbacks the CLI will execute. `all` permits every known handler. |
@@ -101,10 +101,30 @@ Rarely user-set.
 ## Where to set env vars
 
 - **Local development**: `.env` in the repo root (loaded by `just dev`).
-- **Plugin installs**: your shell profile (`.zshrc`, `.bashrc`) or the
-  Claude Code plugin config.
+- **Plugin installs**: `/observe config set <KEY> <VALUE>` (recommended),
+  your shell profile (`.zshrc`, `.bashrc`), or the `env` block of
+  `~/.claude/settings.json`.
 - **Remote / standalone server**: wherever you launch the server
   process — shell, systemd unit, Docker compose, etc.
+
+### `/observe config`
+
+`/observe config` persists user settings to `<data root>/config.json`
+(see `AGENTS_OBSERVE_LOCAL_DATA_ROOT`). `hooks/scripts/lib/config.mjs`
+layers that file **under** the real environment, so an exported env var
+always wins; `/observe config` flags any setting it shadows. Hook-side
+settings apply on the next event; server-side settings apply after
+`/observe restart`. Only the variables listed in
+`hooks/scripts/lib/config-file.mjs` (`SETTABLE_VARS`) can be set this way —
+not `AGENTS_OBSERVE_LOCAL_DATA_ROOT` (the file lives inside it),
+`AGENTS_OBSERVE_AGENT_CLASS` (set per agent by its hook wrapper), or
+`AGENTS_OBSERVE_PROJECT_SLUG` (per project).
+
+```bash
+node hooks/scripts/observe_cli.mjs config                      # list effective values
+node hooks/scripts/observe_cli.mjs config set SHUTDOWN_DELAY_MS 0
+node hooks/scripts/observe_cli.mjs config unset SHUTDOWN_DELAY_MS
+```
 
 Add new variables to both this doc and the relevant config module:
 `hooks/scripts/lib/config.mjs` for CLI-read vars, `app/server/src/config.ts`
